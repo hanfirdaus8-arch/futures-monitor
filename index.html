@@ -807,6 +807,78 @@ setInterval(loadData, 15000);
     <div class="modal-body" id="stratBody"></div>
   </div>
 </div>
+<script>
+  function showToastSafe(msg) {
+    if (typeof showToast === "function") {
+      showToast(msg);
+    } else {
+      alert(msg);
+    }
+  }
+
+  window.shareMonitorApp = async function () {
+    const shareData = {
+      title: "Futures Monitor Pro",
+      text: "Monitoring Binance Futures USDT — @firdausy_royhan_",
+      url: window.location.href
+    };
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData);
+        return;
+      }
+    } catch (e) {}
+
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showToastSafe("Link berhasil disalin.");
+    } catch (e) {
+      prompt("Salin link ini:", window.location.href);
+    }
+  };
+
+  window.openFloatingWidgetSafe = async function () {
+    if ("documentPictureInPicture" in window) {
+      try {
+        const pipWin = await window.documentPictureInPicture.requestWindow({
+          width: 360,
+          height: 240
+        });
+        pipWin.document.body.style.cssText =
+          "margin:0;padding:12px;background:#0B0E11;color:#EAECEF;font-family:sans-serif;";
+        pipWin.document.body.innerHTML =
+          "<strong>Futures Monitor Pro</strong><p>PiP aktif. Buka tab utama untuk pantauan penuh.</p>";
+        return;
+      } catch (e) {}
+    }
+
+    if (typeof toggleWidget === "function") {
+      toggleWidget();
+      return;
+    }
+    showToastSafe("Widget mengambang (PiP) tidak didukung di browser HP ini.");
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("button").forEach((btn) => {
+      const label = (btn.textContent || "").toLowerCase();
+      if (label.includes("bagikan") && !btn.dataset.boundShare) {
+        btn.dataset.boundShare = "1";
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          window.shareMonitorApp();
+        });
+      }
+      if (label.includes("widget mengambang") && !btn.dataset.boundPip) {
+        btn.dataset.boundPip = "1";
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          window.openFloatingWidgetSafe();
+        });
+      }
+    });
+  });
+</script>
 
 </body>
 </html>
