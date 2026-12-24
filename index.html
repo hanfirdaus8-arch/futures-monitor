@@ -809,119 +809,347 @@ setInterval(loadData, 15000);
 </div>
 <script>
   (function () {
-    function getWidgetEl() {
-      return (
-        document.getElementById("inAppWidget") ||
-        document.getElementById("widgetPanel") ||
-        document.getElementById("floatingWidget") ||
-        document.querySelector("[data-widget]")
-      );
+    const COIN_KEY = "futurespro_widget_coins_v1";
+    const ALARM_KEY = "futurespro_alarm_active_v1";
+    let audioCtx = null;
+
+    function isAlarmActive() {
+      try {
+        return localStorage.getItem(ALARM_KEY) === "1";
+      } catch (e) {
+        return false;
+      }
     }
 
-    function ensureMiniWidget() {
-      let el = getWidgetEl();
+    function setAlarmActive(val) {
+      try {
+        localStorage.setItem(ALARM_KEY, val ? "1" : "0");
+      } catch (e) {}
+      window.__futuresAlarmActive = val;
+    }
+
+    function toast(msg) {
+      if (typeof window.showToast === "function") {
+        try {
+          window.showToast(msg);
+          return;
+        } catch (e) {}
+      }
+      const old = document.getElementById("fpSafeToast");
+      if (old) old.remove();
+      const t = document.createElement("div");
+      t.id = "fpSafeToast";
+      t.textContent = msg;
+      t.style.cssText =
+        "position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483647;" +
+        "background:#2B3139;color:#FCD535;border:1px solid #FCD535;padding:9px 14px;" +
+        "border-radius:10px;font-size:12px;font-weight:600;max-width:90vw;text-align:center;";
+      document.body.appendChild(t);
+      setTimeout(() => t.remove(), 2600);
+    }
+
+    function beep() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        audioCtx = audioCtx || new Ctx();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 920;
+        gain.gain.value = 0.09;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        setTimeout(() => osc.stop(), 180);
+      } catch (e) {}
+    }
+
+    function syncAlarmButtonsUI() {
+      const active = isAlarmActive();
+      document.querySelectorAll("button").forEach((btn) => {
+        const txt = (btn.textContent || "").toLowerCase();
+        if (txt.includes("alarm") || btn.dataset.isAlarmBtn === "1") {
+          btn.dataset.isAlarmBtn = "1";
+          btn.disabled = false;
+          btn.style.pointerEvents = "auto";
+          btn.style.opacity = "1";
+          btn.style.borderColor = active ? "#2ebd85" : "";
+        }
+      });
+    }
+
+    async function toggleAlarmSafe(e) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+      }
+
+      const next = !isAlarmActive();
+      setAlarmActive(next);
+
+      for (const fnName of ["toggleAlarm", "enableAlarm", "startAlarm"]) {
+        if (typeof window[fnName] === "function") {
+          try {
+            window[fnName](next);
+          } catch (err) {}
+        }
+      }
+
+      if (next && "Notification" in window && Notification.permission === "default") {
+        try {
+          await Notification.requestPermission();
+        } catch (err) {}
+      }
+
+      if (next && navigator.vibrate) {
+        try {
+          navigator.vibrate([120, 60, 120]);
+        } catch (err) {}
+      }
+
+      if (next) beep();
+      syncAlarmButtonsUI();
+      toast(next ? "Alarm aktif! Pantau sinyal NAIK/TURUN." : "Alarm dimatikan.");
+    }
+
+    function getCoins() {
+      try {
+        const list = (localStorage.getItem(COIN_KEY) || "BTC,ETH,SOL,CLO")
+          .split(",")
+          .map((s) => s.trim().toUpperCase().replace(/USDT$/i, ""))
+          .filter(Boolean);
+        return list.length ? list : ["BTC", "ETH", "SOL"];
+      } catch (e) {
+        return ["BTC", "ETH", "SOL"];
+      }
+    }
+
+    function setCoins(val) {
+      const cleaned = (val || "")
+        .split(",")
+        .map((s) => s.trim().toUpperCase().replace(/USDT$/i, ""))
+        .filter(Boolean)
+        .join(",");
+      try {
+        localStorage.setItem(COIN_KEY, cleaned || "BTC,ETH,SOL");
+      } catch (e) {}
+    }
+
+    function ensureWidget() {
+      let el = document.getElementById("inAppWidget");
       if (el) return el;
 
       el = document.createElement("div");
       el.id = "inAppWidget";
       el.style.cssText =
-        "position:fixed;right:12px;bottom:76px;z-index:9999;width:270px;max-width:calc(100vw - 24px);" +
+        "position:fixed;right:12px;bottom:76px;z-index:2147483647;width:300px;max-width:calc(100vw - 24px);" +
         "background:#181A20;color:#EAECEF;border:1px solid #FCD535;border-radius:12px;" +
-        "padding:10px 12px;box-shadow:0 10px 28px rgba(0,0,0,.45);display:none;font-size:12px;";
+        "padding:10px 12px;box-shadow:0 12px 32px rgba(0,0,0,.65);display:none;font-size:12px;";
       el.innerHTML =
-        "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;'>" +
-        "<strong style='color:#FCD535;'>Widget FuturesPro</strong>" +
-        "<button type='button' id='closeInAppWidget' style='background:none;border:none;color:#EAECEF;font-size:16px;line-height:1;cursor:pointer;'>×</button>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;'>" +
+          "<strong style='color:#FCD535;'>Widget FuturesPro</strong>" +
+          "<button type='button' id='closeInAppWidgetBtn' style='background:#2B3139;border:none;color:#EAECEF;width:30px;height:30px;border-radius:6px;font-size:18px;line-height:1;cursor:pointer;'>×</button>" +
         "</div>" +
-        "<div id='miniWidgetStats'>Pantau sinyal NAIK/TURUN & Watchlist langsung di layar.</div>";
+        "<div style='display:flex;gap:6px;margin-bottom:8px;'>" +
+          "<input id='widgetCoinsInput' type='text' placeholder='BTC,ETH,SOL,CLO' style='flex:1;min-width:0;background:#0B0E11;color:#EAECEF;border:1px solid #2B3139;border-radius:6px;padding:6px 8px;font-size:12px;' />" +
+          "<button type='button' id='saveWidgetCoinsBtn' style='background:#FCD535;color:#0B0E11;border:none;border-radius:6px;padding:6px 10px;font-weight:700;font-size:12px;cursor:pointer;'>Simpan</button>" +
+        "</div>" +
+        "<div id='miniWidgetList' style='max-height:160px;overflow:auto;line-height:1.45;'>Memuat...</div>";
       document.body.appendChild(el);
 
-      el.querySelector("#closeInAppWidget").addEventListener("click", () => {
+      const closeFn = (e) => {
+        if (e) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
         el.style.display = "none";
+      };
+      const xBtn = el.querySelector("#closeInAppWidgetBtn");
+      xBtn.addEventListener("pointerdown", closeFn, true);
+      xBtn.addEventListener("click", closeFn, true);
+
+      el.querySelector("#saveWidgetCoinsBtn").addEventListener("click", (e) => {
+        e.preventDefault();
+        const inp = el.querySelector("#widgetCoinsInput");
+        setCoins(inp ? inp.value : "");
+        renderCoins();
+        toast("Daftar koin widget disimpan.");
       });
       return el;
     }
 
-    function syncMiniWidgetText() {
-      const el = getWidgetEl();
-      if (!el) return;
-      const stats = el.querySelector("#miniWidgetStats");
-      if (!stats) return;
-      const cards = Array.from(document.querySelectorAll("div, section")).filter((n) =>
-        /Total Pair USDT/i.test(n.textContent || "")
-      );
-      const raw = cards.length ? cards[cards.length - 1].innerText.replace(/\s+/g, " ").trim() : "";
-      if (raw) stats.textContent = raw.slice(0, 140);
+    function findCoinLine(sym) {
+      const a = sym + "/USDT";
+      const b = sym + "USDT";
+      const nodes = Array.from(document.querySelectorAll("tr, li, div"));
+      for (const n of nodes) {
+        if (n.closest && n.closest("#inAppWidget")) continue;
+        const t = (n.innerText || "").trim();
+        if (!t || t.length > 180) continue;
+        if (t.includes(a) || t.includes(b)) return t.replace(/\s+/g, " ").slice(0, 85);
+      }
+      return "Menunggu data";
     }
 
-    window.toggleInAppWidgetSafe = function () {
-      const el = ensureMiniWidget();
-      const isHidden = getComputedStyle(el).display === "none";
-      el.style.display = isHidden ? "block" : "none";
-      if (isHidden) syncMiniWidgetText();
-    };
+    function renderCoins() {
+      const el = ensureWidget();
+      const coins = getCoins();
+      const inp = el.querySelector("#widgetCoinsInput");
+      if (inp && document.activeElement !== inp) inp.value = coins.join(",");
+      const list = el.querySelector("#miniWidgetList");
+      if (!list) return;
+      list.innerHTML = coins
+        .map(
+          (c) =>
+            "<div style='padding:4px 0;border-bottom:1px solid #2B3139;'>" +
+            "<strong style='color:#FCD535;'>" + c + "/USDT</strong>: " + findCoinLine(c) + "</div>"
+        )
+        .join("");
+    }
 
-    window.openFloatingWidgetSafe = function () {
-      if (typeof toggleWidget === "function") {
+    function toggleWidgetSafe(e) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      const el = ensureWidget();
+      const open = el.style.display !== "block";
+      el.style.display = open ? "block" : "none";
+      if (open) renderCoins();
+    }
+
+    async function fetchTfCard(pair, interval, title) {
+      const res = await fetch(
+        "https://fapi.binance.com/fapi/v1/klines?symbol=" +
+          encodeURIComponent(pair) +
+          "&interval=" +
+          interval +
+          "&limit=15"
+      );
+      if (!res.ok) return "";
+      const rows = await res.json();
+      if (!Array.isArray(rows) || rows.length < 2) return "";
+
+      const price = parseFloat(rows[rows.length - 1][4]);
+      const prev = rows.slice(-15, -1);
+      const atr =
+        prev.reduce((sum, r) => sum + (parseFloat(r[2]) - parseFloat(r[3])), 0) / prev.length;
+      const step = atr > 0 ? atr : price * 0.005;
+      const rr = 1.8;
+      const fmt = (n) => (n >= 1 ? n.toFixed(4) : n.toPrecision(4));
+
+      return (
+        "<div style='border:1px solid #2B3139;border-radius:10px;padding:10px;margin-top:10px;background:#181A20;'>" +
+          "<div style='display:flex;justify-content:space-between;margin-bottom:6px;'>" +
+            "<strong>" + title + "</strong><span>Harga: $" + fmt(price) + "</span>" +
+          "</div>" +
+          "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;'>" +
+            "<div style='background:#0f291e;padding:8px;border-radius:8px;'>" +
+              "<div style='color:#2ebd85;font-weight:700;'>ENTRY LONG</div>" +
+              "<div>Entry: " + fmt(price) + "</div><div>TP: " + fmt(price + step * rr) + "</div><div>SL: " + fmt(price - step) + "</div>" +
+            "</div>" +
+            "<div style='background:#2c1215;padding:8px;border-radius:8px;'>" +
+              "<div style='color:#f6465d;font-weight:700;'>ENTRY SHORT</div>" +
+              "<div>Entry: " + fmt(price) + "</div><div>TP: " + fmt(price - step * rr) + "</div><div>SL: " + fmt(price + step) + "</div>" +
+            "</div>" +
+          "</div>" +
+        "</div>"
+      );
+    }
+
+    function hookStrategyModal() {
+      const titleEl = document.getElementById("stratTitle");
+      const bodyEl = document.getElementById("stratBody");
+      if (!titleEl || !bodyEl) return;
+
+      const obs = new MutationObserver(async () => {
+        if (bodyEl.dataset.tfDone === "1") return;
+        const m = (titleEl.textContent || "").match(/([A-Z0-9]+)\/USDT/i);
+        if (!m || !bodyEl.innerHTML.trim()) return;
+        bodyEl.dataset.tfDone = "1";
+
+        const pair = m[1].toUpperCase() + "USDT";
+        const box = document.createElement("div");
+        box.id = "tfExtra1h1d";
+        box.innerHTML = "<div style='margin-top:8px;opacity:.8;'>Memuat 1 Jam (1h) & 1 Hari (1d)...</div>";
+        bodyEl.appendChild(box);
+
         try {
-          toggleWidget();
-          return;
-        } catch (e) {}
-      }
-      window.toggleInAppWidgetSafe();
-    };
-
-    window.shareMonitorApp = async function () {
-      const shareData = {
-        title: "Futures Monitor Pro",
-        text: "Monitoring Binance Futures USDT — @firdausy_royhan_",
-        url: window.location.href
-      };
-      try {
-        if (navigator.share) {
-          await navigator.share(shareData);
-          return;
+          const [h1, d1] = await Promise.all([
+            fetchTfCard(pair, "1h", "1 Jam (1h)"),
+            fetchTfCard(pair, "1d", "1 Hari (1d)")
+          ]);
+          box.innerHTML = (h1 || "") + (d1 || "");
+        } catch (e) {
+          box.innerHTML = "<div style='margin-top:8px;color:#f6465d;'>Gagal memuat 1h/1d.</div>";
         }
-      } catch (e) {}
-      try {
-        await navigator.clipboard.writeText(window.location.href);
-        alert("Link berhasil disalin.");
-      } catch (e) {
-        prompt("Salin link ini:", window.location.href);
-      }
-    };
+      });
+      obs.observe(bodyEl, { childList: true, subtree: false });
 
-    function bindButtons() {
+      const modal = document.getElementById("stratModal");
+      if (modal) {
+        new MutationObserver(() => {
+          bodyEl.dataset.tfDone = "0";
+        }).observe(modal, { attributes: true, attributeFilter: ["class", "style"] });
+      }
+    }
+
+    function bindAllButtons() {
       document.querySelectorAll("button").forEach((btn) => {
-        const label = (btn.textContent || "").toLowerCase();
-        if (label.includes("widget dalam app") && !btn.dataset.boundInApp) {
-          btn.dataset.boundInApp = "1";
-          btn.addEventListener("click", (e) => {
-            e.preventDefault();
-            window.toggleInAppWidgetSafe();
-          });
+        const t = (btn.textContent || "").toLowerCase();
+        if ((t.includes("widget dalam app") || t.includes("widget mengambang")) && !btn.dataset.wAllBound) {
+          btn.dataset.wAllBound = "1";
+          btn.disabled = false;
+          btn.style.pointerEvents = "auto";
+          btn.addEventListener("click", toggleWidgetSafe, true);
         }
-        if (label.includes("widget mengambang") && !btn.dataset.boundPipFix) {
-          btn.dataset.boundPipFix = "1";
-          btn.addEventListener("click", (e) => {
-            e.preventDefault();
-            window.openFloatingWidgetSafe();
-          });
+        if (t.includes("aktifkan alarm") && !btn.dataset.aAllBound) {
+          btn.dataset.aAllBound = "1";
+          btn.dataset.isAlarmBtn = "1";
+          btn.disabled = false;
+          btn.style.pointerEvents = "auto";
+          btn.addEventListener("click", toggleAlarmSafe, true);
         }
-        if (label.includes("bagikan") && !btn.dataset.boundShareFix) {
-          btn.dataset.boundShareFix = "1";
-          btn.addEventListener("click", (e) => {
-            e.preventDefault();
-            window.shareMonitorApp();
+        if (t.includes("refresh") && !btn.dataset.rAllBound) {
+          btn.dataset.rAllBound = "1";
+          btn.addEventListener("click", () => {
+            if (typeof window.loadData === "function") {
+              try { window.loadData(); } catch (e) {}
+            }
+            setTimeout(() => {
+              syncAlarmButtonsUI();
+              const el = document.getElementById("inAppWidget");
+              if (el && el.style.display === "block") renderCoins();
+            }, 600);
           });
         }
       });
+      syncAlarmButtonsUI();
+    }
+
+    function boot() {
+      bindAllButtons();
+      hookStrategyModal();
+      setTimeout(() => {
+        if (typeof window.loadData === "function") {
+          try { window.loadData(); } catch (e) {}
+        }
+        bindAllButtons();
+      }, 400);
+      setInterval(() => {
+        bindAllButtons();
+        const el = document.getElementById("inAppWidget");
+        if (el && el.style.display === "block") renderCoins();
+      }, 2500);
     }
 
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", bindButtons);
+      document.addEventListener("DOMContentLoaded", boot);
     } else {
-      bindButtons();
+      boot();
     }
   })();
 </script>
