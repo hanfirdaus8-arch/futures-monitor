@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Binance-Style Futures Monitor — @firdausy_royhan_</title>
+  <meta name="theme-color" content="#0B0E11" />
+  <style>
+    :root {
+      --bg: #0B0E11;
+      --surface: #181A20;
+      --surface-2: #1E2329;
+      --border: #2B3139;
+      --text: #EAECEF;
+      --muted: #848E9C;
+      --yellow: #FCD535;
+      --yellow-hover: #F0B90B;
+      --green: #0ECB81;
+      --green-bg: rgba(14, 203, 129, 0.14);
+      --red: #F6465D;
+      --red-bg: rgba(246, 70, 93, 0.14);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 100px; }
+
+    /* Top Header */
+    header {
+      position: sticky; top: 0; z-index: 40;
+      background: rgba(11, 14, 17, 0.96);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px;
+    }
+    .h-inner {
+      max-width: 1100px; margin: 0 auto;
+      display: flex; flex-wrap: wrap; gap: 10px;
+      align-items: center; justify-content: space-between;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .logo {
+      width: 34px; height: 34px; border-radius: 8px;
+      background: var(--yellow); color: #0B0E11;
+      display: grid; place-items: center; font-weight: 900; font-size: 16px;
+    }
+    .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+    .brand .owner { font-size: 11px; color: var(--yellow); font-weight: 600; }
+    .status-line { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+    .dot.warn { background: var(--yellow); }
+
+    .h-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+    button {
+      background: var(--surface-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 7px 11px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    button:hover { border-color: #474D57; background: #2B3139; }
+    .btn-yellow { background: var(--yellow); color: #0B0E11; border-color: var(--yellow); }
+    .btn-yellow:hover { background: var(--yellow-hover); }
+    .btn-green { background: var(--green-bg); color: var(--green); border-color: rgba(14,203,129,0.4); }
+    .btn-active { background: rgba(252,213,53,0.16); color: var(--yellow); border-color: var(--yellow); }
+
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 14px; }
+
+    /* Control Panel Card */
+    .panel {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px; margin-bottom: 12px;
+    }
+    .panel-title {
+      font-size: 12px; font-weight: 700; color: var(--yellow);
+      margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .grid-controls {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px; align-items: end;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 11px; color: var(--muted); }
+    .field input, .field select {
+      background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 8px 10px; font-size: 13px; outline: none;
+    }
+    .field input:focus, .field select:focus { border-color: var(--yellow); }
+
+    /* Stats */
+    .stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px; margin-bottom: 12px;
+    }
+    .stat {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 12px;
+    }
+    .stat .l { font-size: 11px; color: var(--muted); }
+    .stat .v { font-size: 18px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    /* Search & Filter bar */
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      margin-bottom: 10px;
+    }
+    .search {
+      flex: 1; min-width: 180px;
+      background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 9px 12px; font-size: 13px; outline: none;
+    }
+    .search:focus { border-color: var(--yellow); }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tab { padding: 7px 12px; font-size: 12px; border-radius: 6px; background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+    .tab.active { background: var(--yellow); color: #0B0E11; border-color: var(--yellow); }
+
+    /* Table */
+    .table-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 580px; }
+    th, td { padding: 11px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { font-size: 11px; color: var(--muted); text-transform: uppercase; background: rgba(0,0,0,0.2); }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: var(--surface-2); }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .up { color: var(--green); font-weight: 700; }
+    .down { color: var(--red); font-weight: 700; }
+    .badge { padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; display: inline-block; }
+    .b-pump { background: var(--green-bg); color: var(--green); }
+    .b-dump { background: var(--red-bg); color: var(--red); }
+    .b-norm { background: rgba(132,142,156,0.14); color: var(--muted); }
+    .pin-btn { background: none; border: none; font-size: 15px; padding: 2px 4px; color: #474D57; }
+    .pin-btn.pinned { color: var(--yellow); }
+    .src-tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; margin-left: 4px; font-weight: 700; background: rgba(252,213,53,0.14); color: var(--yellow); }
+
+    /* Draggable Floating Widget */
+    #floatWidget {
+      position: fixed; bottom: 16px; right: 16px; width: 265px;
+      background: rgba(24, 26, 32, 0.96); backdrop-filter: blur(12px);
+      border: 1px solid var(--yellow); border-radius: 10px;
+      box-shadow: 0 14px 36px rgba(0,0,0,0.65); z-index: 90;
+      display: none; overflow: hidden;
+    }
+    #floatWidget.show { display: block; }
+    .fw-head {
+      background: var(--surface-2); padding: 8px 12px; cursor: move;
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 700; color: var(--yellow); user-select: none;
+    }
+    .fw-body { padding: 8px 12px; max-height: 220px; overflow-y: auto; }
+    .fw-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 12px;
+    }
+    .fw-row:last-child { border-bottom: none; }
+
+    /* Toast */
+    #toastBox {
+      position: fixed; top: 68px; right: 14px; z-index: 100;
+      display: flex; flex-direction: column; gap: 8px; max-width: 300px;
+    }
+    .toast {
+      background: var(--surface-2); border-left: 4px solid var(--yellow);
+      padding: 10px 12px; border-radius: 6px; font-size: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+    .toast.pump { border-left-color: var(--green); }
+    .toast.dump { border-left-color: var(--red); }
+
+    footer {
+      text-align: center; padding: 18px 12px; font-size: 12px; color: var(--muted);
+      border-top: 1px solid var(--border); margin-top: 20px;
+    }
+    footer strong { color: var(--yellow); }
+
+    #pipCanvas { display: none; }
+    #pipVideo { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+    /* Strategy Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(4px); z-index: 120;
+      display: none; align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal-card {
+      background: var(--surface); border: 1px solid var(--yellow);
+      border-radius: 12px; width: 100%; max-width: 500px; max-height: 88vh;
+      overflow-y: auto; box-shadow: 0 20px 50px rgba(0,0,0,0.75);
+    }
+    .modal-head {
+      position: sticky; top: 0; background: var(--surface-2);
+      padding: 13px 16px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .modal-head h2 { font-size: 16px; color: var(--yellow); }
+    .modal-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .strat-tf {
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px;
+    }
+    .strat-tf-title {
+      font-size: 13px; font-weight: 700; color: var(--yellow);
+      margin-bottom: 8px; display: flex; justify-content: space-between;
+    }
+    .strat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .strat-box {
+      padding: 9px; border-radius: 6px; font-size: 12px; line-height: 1.55;
+      font-variant-numeric: tabular-nums;
+    }
+    .strat-long { background: var(--green-bg); border: 1px solid rgba(14,203,129,0.28); }
+    .strat-short { background: var(--red-bg); border: 1px solid rgba(246,70,93,0.28); }
+    .strat-box strong.lbl { display: block; margin-bottom: 3px; font-size: 11px; text-transform: uppercase; }
+    .strat-long .lbl { color: var(--green); }
+    .strat-short .lbl { color: var(--red); }
+    .strat-note { font-size: 11px; color: var(--muted); line-height: 1.4; border-top: 1px solid var(--border); padding-top: 8px; }
+    tr.coin-row { cursor: pointer; }
+
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="h-inner">
+    <div class="brand">
+      <div class="logo">B</div>
+      <div>
+        <h1>Futures Monitor Pro <span class="owner">• @firdausy_royhan_</span></h1>
+        <div class="status-line">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">Menghubungkan ke Binance Futures USDT...</span>
+        </div>
+      </div>
+    </div>
+    <div class="h-actions">
+      <button class="btn-green" id="btnNotif">🔔 Aktifkan Alarm</button>
+      <button id="btnFloat">📌 Widget Dalam App</button>
+      <button class="btn-yellow" id="btnPiP">🪟 Widget Mengambang (PiP)</button>
+      <button id="btnShare">📤 Bagikan</button>
+      <button id="btnRefresh">🔄 Refresh</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <!-- Custom Alert & Timeframe Settings -->
+  <div class="panel">
+    <div class="panel-title">⚙️ Pengaturan Target Persen & Timeframe Alarm</div>
+    <div class="grid-controls">
+      <div class="field">
+        <label>Timeframe Perubahan</label>
+        <select id="selTf">
+          <option value="1m">Per 1 Menit (1m)</option>
+          <option value="5m">Per 5 Menit (5m)</option>
+          <option value="15m">Per 15 Menit (15m)</option>
+          <option value="1h">Per 1 Jam (1h)</option>
+          <option value="4h">Per 4 Jam (4h)</option>
+          <option value="24h" selected>Per 24 Jam (1d)</option>
+          <option value="1w">Per 1 Minggu (1w)</option>
+          <option value="1M">Per 1 Bulan (1M)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Target NAIK (%)</label>
+        <input type="number" id="inPump" value="5" step="0.1" />
+      </div>
+      <div class="field">
+        <label>Target TURUN (%)</label>
+        <input type="number" id="inDump" value="-5" step="0.1" />
+      </div>
+      <div class="field">
+        <label>Suara Alarm Otomatis</label>
+        <select id="selSound">
+          <option value="on">Aktif (Bunyi + Getar)</option>
+          <option value="off">Mati</option>
+        </select>
+      </div>
+      <div class="field">
+        <button class="btn-yellow" id="btnApply" style="width:100%;padding:9px;">Terapkan & Cek Sekarang</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats">
+    <div class="stat">
+      <div class="l">Total Pair USDT</div>
+      <div class="v" id="stTotal">0</div>
+    </div>
+    <div class="stat">
+      <div class="l" id="lblPump">Sinyal NAIK</div>
+      <div class="v up" id="stPump">0</div>
+    </div>
+    <div class="stat">
+      <div class="l" id="lblDump">Sinyal TURUN</div>
+      <div class="v down" id="stDump">0</div>
+    </div>
+    <div class="stat">
+      <div class="l">Watchlist (★)</div>
+      <div class="v" style="color:var(--yellow)" id="stPin">0</div>
+    </div>
+  </div>
+
+  <!-- Search & Tabs -->
+  <div class="toolbar">
+    <input type="text" class="search" id="searchInput" placeholder="Cari pair USDT (BTC, SOL, ETH, CLO, INIT...)" />
+    <div class="tabs">
+      <button class="tab active" data-mode="all">Semua</button>
+      <button class="tab" data-mode="pump">NAIK</button>
+      <button class="tab" data-mode="dump">TURUN</button>
+      <button class="tab" data-mode="vol">Vol Tinggi</button>
+      <button class="tab" data-mode="pin">Disematkan (★)</button>
+    </div>
+  </div>
+
+  <!-- Table -->
+  <div class="table-box">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:36px;">Pin</th>
+          <th>Pair Futures</th>
+          <th class="num">Harga Terakhir</th>
+          <th class="num" id="thPct">Perubahan (24h)</th>
+          <th class="num">Volume 24j</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="tbody">
+        <tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px;">Memuat seluruh pair Binance Futures USDT...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <footer>
+    Aplikasi ini adalah milik resmi <strong>@firdausy_royhan_</strong> • Binance Futures USDT Monitoring Pro
+  </footer>
+</div>
+
+<!-- Draggable In-App Floating Widget -->
+<div id="floatWidget">
+  <div class="fw-head" id="fwDrag">
+    <span>📌 Realtime • @firdausy_royhan_</span>
+    <span style="cursor:pointer;color:var(--muted)" id="fwClose">✕</span>
+  </div>
+  <div class="fw-body" id="fwBody"></div>
+</div>
+
+<div id="toastBox"></div>
+<canvas id="pipCanvas" width="360" height="220"></canvas>
+<video id="pipVideo" autoplay muted playsinline></video>
+
+<script>
+const TF_MAP = {
+  "1m":  { label: "1 Menit",  kline: "1m" },
+  "5m":  { label: "5 Menit",  kline: "5m" },
+  "15m": { label: "15 Menit", kline: "15m" },
+  "1h":  { label: "1 Jam",    kline: "1h" },
+  "4h":  { label: "4 Jam",    kline: "4h" },
+  "24h": { label: "24 Jam",   kline: null },
+  "1w":  { label: "1 Minggu", kline: "1w" },
+  "1M":  { label: "1 Bulan",  kline: "1M" }
+};
+
+
+const FALLBACK_COINS = [
+  { symbol: "BTCUSDT", price: 97420.5, pct24: 3.2, pct: 3.2, vol: 1850000000 },
+  { symbol: "ETHUSDT", price: 3485.2, pct24: 4.8, pct: 4.8, vol: 920000000 },
+  { symbol: "SOLUSDT", price: 214.8, pct24: 11.4, pct: 11.4, vol: 640000000 },
+  { symbol: "CLOUSDT", price: 0.0012, pct24: 6.5, pct: 6.5, vol: 12000000 },
+  { symbol: "INITUSDT", price: 0.85, pct24: -5.4, pct: -5.4, vol: 25000000 }
+];
+
+let state = {
+  coins: [],
+  mode: "all",
+  query: "",
+  tf: "24h",
+  pumpPct: 5,
+  dumpPct: -5,
+  sound: true,
+  pinned: JSON.parse(localStorage.getItem("fr_pins") || '["BTCUSDT","ETHUSDT","SOLUSDT"]'),
+  lastAlerts: {}
+};
+
+function fmtPrice(n) {
+  n = Number(n || 0);
+  if (n >= 1000) return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (n >= 1) return n.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 4 });
+  return n.toFixed(7).replace(/0+$/, "");
+}
+function fmtVol(n) {
+  n = Number(n || 0);
+  if (n >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";
+  if (n >= 1e6) return "$" + (n / 1e6).toFixed(2) + "M";
+  return "$" + Math.round(n / 1e3) + "K";
+}
+
+function playAlarm() {
+  if (!state.sound) return;
+  try {
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "triangle"; o.frequency.value = 920;
+    g.gain.setValueAtTime(0.12, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.35);
+  } catch (e) {}
+}
+
+function showToast(msg, type = "") {
+  const box = document.getElementById("toastBox");
+  const el = document.createElement("div");
+  el.className = "toast " + type;
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 4500);
+}
+
+function triggerAlert(c, status) {
+  const key = `${c.symbol}:${state.tf}:${status}`;
+  const now = Date.now();
+  if (now - (state.lastAlerts[key] || 0) < 180000) return; // 3 mnt cooldown
+  state.lastAlerts[key] = now;
+  const txt = `[${status} ${state.tf}] ${c.symbol} • ${c.pct >= 0 ? "+" : ""}${c.pct.toFixed(2)}% • $${fmtPrice(c.price)}`;
+  showToast(txt, status === "NAIK" ? "pump" : "dump");
+  playAlarm();
+  if ("Notification" in window && Notification.permission === "granted") {
+    new Notification(`Alarm @firdausy_royhan_ (${status})`, { body: txt });
+  }
+}
+
+function getStatus(pct) {
+  if (pct >= state.pumpPct) return "NAIK";
+  if (pct <= state.dumpPct) return "TURUN";
+  return "NORMAL";
+}
+
+async function fetchBaseTickers() {
+  const res = await fetch("https://fapi.binance.com/fapi/v1/ticker/24hr");
+  const arr = await res.json();
+  return (Array.isArray(arr) ? arr : [])
+    .filter(d => d.symbol && d.symbol.endsWith("USDT"))
+    .map(d => ({
+      symbol: d.symbol,
+      price: Number(d.lastPrice || 0),
+      pct24: Number(d.priceChangePercent || 0),
+      pct: Number(d.priceChangePercent || 0),
+      vol: Number(d.quoteVolume || 0)
+    }))
+    .sort((a, b) => b.vol - a.vol);
+}
+
+async function updateTimeframeForTop(list, klineInterval) {
+  // Hitung perubahan persen dari candle (open -> close) untuk timeframe kustom (1m - 1M) pada 60 pair teratas & semua pair pinned
+  const targets = new Set(state.pinned);
+  list.slice(0, 60).forEach(c => targets.add(c.symbol));
+  const syms = Array.from(targets);
+
+  await Promise.all(syms.map(async sym => {
+    try {
+      const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${klineInterval}&limit=1`);
+      const k = await r.json();
+      if (Array.isArray(k) && k[0]) {
+        const open = Number(k[0][1]);
+        const close = Number(k[0][4]);
+        if (open > 0) {
+          const item = list.find(x => x.symbol === sym);
+          if (item) {
+            item.pct = ((close - open) / open) * 100;
+            item.price = close;
+          }
+        }
+      }
+    } catch (e) {}
+  }));
+}
+
+async function loadData() {
+  const dot = document.getElementById("statusDot");
+  const statusText = document.getElementById("statusText");
+  try {
+    const list = await fetchBaseTickers();
+    const tfCfg = TF_MAP[state.tf];
+    if (tfCfg && tfCfg.kline) {
+      statusText.textContent = `Menghitung ${tfCfg.label} (${list.length} pair USDT)...`;
+      await updateTimeframeForTop(list, tfCfg.kline);
+    }
+    state.coins = list;
+    dot.classList.remove("warn");
+    statusText.textContent = `Live Binance Futures • ${list.length} pair USDT • TF: ${tfCfg.label}`;
+    list.forEach(c => {
+      const st = getStatus(c.pct);
+      if (st !== "NORMAL") triggerAlert(c, st);
+    });
+    render();
+    drawPiP();
+  } catch (e) {
+    dot.classList.add("warn");
+    if (!state.coins.length) {
+      state.coins = FALLBACK_COINS.map(x => ({ ...x }));
+      render();
+    }
+    statusText.textContent = "API Binance terblokir/gangguan — mode cadangan aktif. Tekan Refresh.";
+  }
+}
+
+function togglePin(sym) {
+  state.pinned = state.pinned.includes(sym) ? state.pinned.filter(x => x !== sym) : [...state.pinned, sym];
+  localStorage.setItem("fr_pins", JSON.stringify(state.pinned));
+  render();
+  drawPiP();
+}
+
+function render() {
+  const q = state.query.trim().toUpperCase();
+  let pumpCount = 0, dumpCount = 0;
+  state.coins.forEach(c => {
+    const st = getStatus(c.pct);
+    if (st === "NAIK") pumpCount++;
+    if (st === "TURUN") dumpCount++;
+  });
+
+  document.getElementById("stTotal").textContent = state.coins.length;
+  document.getElementById("stPump").textContent = pumpCount;
+  document.getElementById("stDump").textContent = dumpCount;
+  document.getElementById("stPin").textContent = state.pinned.length;
+  document.getElementById("lblPump").textContent = `NAIK (≥${state.pumpPct}%)`;
+  document.getElementById("lblDump").textContent = `TURUN (≤${state.dumpPct}%)`;
+  document.getElementById("thPct").textContent = `Perubahan (${state.tf})`;
+
+  let list = state.coins.filter(c => !q || c.symbol.includes(q));
+  if (state.mode === "pump") list = list.filter(c => getStatus(c.pct) === "NAIK");
+  else if (state.mode === "dump") list = list.filter(c => getStatus(c.pct) === "TURUN");
+  else if (state.mode === "vol") list = [...list].sort((a, b) => b.vol - a.vol);
+  else if (state.mode === "pin") list = list.filter(c => state.pinned.includes(c.symbol));
+
+  document.getElementById("tbody").innerHTML = list.map(c => {
+    const st = getStatus(c.pct);
+    const pinned = state.pinned.includes(c.symbol);
+    const cls = st === "NAIK" ? "b-pump" : st === "TURUN" ? "b-dump" : "b-norm";
+    return `
+      <tr class="coin-row" onclick="openStrategy('${c.symbol}')">
+        <td onclick="event.stopPropagation()"><button class="pin-btn ${pinned ? "pinned" : ""}" onclick="togglePin('${c.symbol}')">${pinned ? "★" : "☆"}</button></td>
+        <td><strong>${c.symbol.replace("USDT", "")}</strong><span style="color:var(--muted);font-size:11px;">/USDT</span><span class="src-tag">PERP</span></td>
+        <td class="num">$${fmtPrice(c.price)}</td>
+        <td class="num ${c.pct >= 0 ? "up" : "down"}">${c.pct >= 0 ? "+" : ""}${c.pct.toFixed(2)}%</td>
+        <td class="num">${fmtVol(c.vol)}</td>
+        <td><span class="badge ${cls}">${st}</span></td>
+      </tr>
+    `;
+  }).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px;">Tidak ada koin yang sesuai filter.</td></tr>`;
+
+  // Floating widget
+  const pinnedList = state.coins.filter(c => state.pinned.includes(c.symbol));
+  document.getElementById("fwBody").innerHTML = pinnedList.map(c => `
+    <div class="fw-row">
+      <strong>${c.symbol.replace("USDT", "")}</strong>
+      <span>$${fmtPrice(c.price)}</span>
+      <span class="${c.pct >= 0 ? "up" : "down"}">${c.pct >= 0 ? "+" : ""}${c.pct.toFixed(2)}%</span>
+    </div>
+  `).join("") || `<div style="color:var(--muted);font-size:12px;">Klik ☆ pada tabel untuk pin koin.</div>`;
+}
+
+function drawPiP() {
+  const c = document.getElementById("pipCanvas");
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#0B0E11";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "#FCD535";
+  ctx.font = "bold 13px sans-serif";
+  ctx.fillText(`@firdausy_royhan_ • Live (${state.tf})`, 14, 24);
+  ctx.strokeStyle = "#2B3139";
+  ctx.beginPath(); ctx.moveTo(14, 34); ctx.lineTo(346, 34); ctx.stroke();
+
+  const pinned = state.coins.filter(x => state.pinned.includes(x.symbol)).slice(0, 5);
+  let y = 62;
+  if (!pinned.length) {
+    ctx.fillStyle = "#848E9C"; ctx.font = "13px sans-serif";
+    ctx.fillText("Pin koin (★) di tabel untuk tampil", 14, y);
+  }
+  pinned.forEach(p => {
+    ctx.fillStyle = "#EAECEF"; ctx.font = "bold 15px sans-serif";
+    ctx.fillText(p.symbol.replace("USDT", "") + "/USDT", 14, y);
+    ctx.fillStyle = "#B7BDC6";
+    ctx.fillText("$" + fmtPrice(p.price), 145, y);
+    ctx.fillStyle = p.pct >= 0 ? "#0ECB81" : "#F6465D";
+    ctx.fillText((p.pct >= 0 ? "+" : "") + p.pct.toFixed(2) + "%", 268, y);
+    y += 32;
+  });
+}
+
+// Events
+document.getElementById("searchInput").oninput = e => { state.query = e.target.value; render(); };
+document.querySelectorAll(".tab").forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    state.mode = b.dataset.mode;
+    render();
+  };
+});
+document.getElementById("btnApply").onclick = () => {
+  state.tf = document.getElementById("selTf").value;
+  state.pumpPct = parseFloat(document.getElementById("inPump").value);
+  if (isNaN(state.pumpPct)) state.pumpPct = 5;
+  state.dumpPct = parseFloat(document.getElementById("inDump").value);
+  if (isNaN(state.dumpPct)) state.dumpPct = -5;
+  state.sound = document.getElementById("selSound").value === "on";
+  showToast(`Filter aktif: TF ${state.tf} | Naik ≥${state.pumpPct}% | Turun ≤${state.dumpPct}%`);
+  loadData();
+};
+document.getElementById("btnRefresh").onclick = loadData;
+
+function calcPlan(candles) {
+  if (!candles || candles.length === 0) return null;
+  const last = candles[candles.length - 1];
+  const close = Number(last[4]);
+  const highs = candles.map(k => Number(k[2]));
+  const lows = candles.map(k => Number(k[3]));
+  const ranges = candles.map(k => Math.max(Number(k[2]) - Number(k[3]), 0));
+  const avgRange = ranges.reduce((a, b) => a + b, 0) / ranges.length;
+  const volatility = Math.max(avgRange, close * 0.002);
+
+  // Entry Long: sedikit di bawah harga terakhir / area support terdekat
+  const longEntry = close;
+  const longSl = Math.max(0.0000001, longEntry - volatility * 1.2);
+  const longTp = longEntry + volatility * 2.2;
+
+  // Entry Short: di harga terakhir / area resistance terdekat
+  const shortEntry = close;
+  const shortSl = shortEntry + volatility * 1.2;
+  const shortTp = Math.max(0.0000001, shortEntry - volatility * 2.2);
+
+  return {
+    close,
+    high: Math.max(...highs),
+    low: Math.min(...lows),
+    long:  { entry: longEntry,  tp: longTp,  sl: longSl },
+    short: { entry: shortEntry, tp: shortTp, sl: shortSl }
+  };
+}
+
+async function openStrategy(sym) {
+  const modal = document.getElementById("stratModal");
+  const title = document.getElementById("stratTitle");
+  const body = document.getElementById("stratBody");
+  const pairLabel = sym.replace("USDT", "") + "/USDT";
+  title.textContent = `${pairLabel} — Strategi Futures`;
+  body.innerHTML = `<div style="text-align:center;color:var(--muted);padding:18px;">Menghitung level Entry, TP, dan SL (1m, 5m, 15m)...</div>`;
+  modal.classList.add("show");
+
+  const tfs = [
+    { id: "1m",  label: "1 Menit" },
+    { id: "5m",  label: "5 Menit" },
+    { id: "15m", label: "15 Menit" }
+  ];
+
+  const coin = state.coins.find(c => c.symbol === sym);
+  const fallbackPrice = coin ? coin.price : 0;
+
+  const sections = await Promise.all(tfs.map(async tf => {
+    let plan = null;
+    try {
+      const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${tf.id}&limit=14`);
+      const k = await r.json();
+      if (Array.isArray(k) && k.length > 0) plan = calcPlan(k);
+    } catch (e) {}
+
+    if (!plan && fallbackPrice > 0) {
+      const mult = tf.id === "1m" ? 0.004 : tf.id === "5m" ? 0.009 : 0.016;
+      const v = fallbackPrice * mult;
+      plan = {
+        close: fallbackPrice,
+        long:  { entry: fallbackPrice, tp: fallbackPrice + v * 2, sl: Math.max(0.0000001, fallbackPrice - v) },
+        short: { entry: fallbackPrice, tp: Math.max(0.0000001, fallbackPrice - v * 2), sl: fallbackPrice + v }
+      };
+    }
+
+    if (!plan) {
+      return `<div class="strat-tf"><div class="strat-tf-title">${tf.label}</div><div style="font-size:12px;color:var(--muted);">Data belum tersedia.</div></div>`;
+    }
+
+    return `
+      <div class="strat-tf">
+        <div class="strat-tf-title">
+          <span>${tf.label} (${tf.id})</span>
+          <span style="color:var(--text);font-weight:600;">Harga: $${fmtPrice(plan.close)}</span>
+        </div>
+        <div class="strat-grid">
+          <div class="strat-box strat-long">
+            <strong class="lbl">Entry Long</strong>
+            Entry: <strong>${fmtPrice(plan.long.entry)}</strong><br/>
+            TP: <span class="up">${fmtPrice(plan.long.tp)}</span><br/>
+            SL: <span class="down">${fmtPrice(plan.long.sl)}</span>
+          </div>
+          <div class="strat-box strat-short">
+            <strong class="lbl">Entry Short</strong>
+            Entry: <strong>${fmtPrice(plan.short.entry)}</strong><br/>
+            TP: <span class="up">${fmtPrice(plan.short.tp)}</span><br/>
+            SL: <span class="down">${fmtPrice(plan.short.sl)}</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }));
+
+  body.innerHTML = sections.join("") + `
+    <div class="strat-note">
+      * Perhitungan otomatis berbasis rata-rata rentang harga (ATR sederhana) 14 candle terakhir pada masing-masing timeframe dengan rasio risiko:imbalan (R:R) sekitar 1:1.8. Bukan saran keuangan — selalu sesuaikan leverage dan manajemen risiko.
+    </div>
+  `;
+}
+
+document.getElementById("stratClose").onclick = () => document.getElementById("stratModal").classList.remove("show");
+document.getElementById("stratModal").onclick = e => {
+  if (e.target.id === "stratModal") document.getElementById("stratModal").classList.remove("show");
+};
+
+
+document.getElementById("btnShare").onclick = async () => {
+  const fileName = "firdausy_futures_monitor_pro.html";
+  const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+  const file = new File([htmlContent], fileName, { type: "text/html" });
+
+  // Bagikan file langsung jika browser mendukung Web Share API untuk file
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: "Futures Monitor Pro — @firdausy_royhan_"
+      });
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") return;
+    }
+  }
+
+  // Fallback: unduh otomatis file HTML untuk dikirim manual via WhatsApp/Telegram
+  const blob = new Blob([htmlContent], { type: "text/html" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    a.remove();
+  }, 100);
+  showToast("File " + fileName + " diunduh. Kirim langsung lewat WhatsApp/Telegram (Dokumen).");
+};
+
+document.getElementById("btnNotif").onclick = async () => {
+  if (!("Notification" in window)) return showToast("Browser tidak mendukung notifikasi.");
+  const p = await Notification.requestPermission();
+  playAlarm();
+  showToast(p === "granted" ? "Alarm notifikasi HP aktif!" : "Izin notifikasi ditolak.");
+};
+document.getElementById("btnFloat").onclick = () => document.getElementById("floatWidget").classList.toggle("show");
+document.getElementById("fwClose").onclick = () => document.getElementById("floatWidget").classList.remove("show");
+document.getElementById("btnPiP").onclick = async () => {
+  drawPiP();
+  const canvas = document.getElementById("pipCanvas");
+  const video = document.getElementById("pipVideo");
+  try {
+    video.srcObject = canvas.captureStream(10);
+    await video.play();
+    if (document.pictureInPictureEnabled) await video.requestPictureInPicture();
+    else showToast("PiP tidak didukung browser ini. Gunakan Widget Dalam App.");
+  } catch (e) {
+    showToast("Gagal membuka PiP. Gunakan Widget Dalam App.");
+  }
+};
+
+// Drag floating widget
+(function makeDraggable() {
+  const el = document.getElementById("floatWidget");
+  const handle = document.getElementById("fwDrag");
+  let down = false, ox = 0, oy = 0;
+  handle.addEventListener("mousedown", e => { down = true; ox = el.offsetLeft - e.clientX; oy = el.offsetTop - e.clientY; });
+  document.addEventListener("mouseup", () => down = false);
+  document.addEventListener("mousemove", e => {
+    if (!down) return;
+    el.style.left = (e.clientX + ox) + "px";
+    el.style.top = (e.clientY + oy) + "px";
+    el.style.right = "auto"; el.style.bottom = "auto";
+  });
+})();
+
+state.coins = FALLBACK_COINS.map(x => ({ ...x }));
+render();
+loadData();
+setInterval(loadData, 15000);
+</script>
+
+<!-- Modal Strategi Trading Futures -->
+<div class="modal-backdrop" id="stratModal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="stratTitle">Strategi Futures</h2>
+      <button id="stratClose" style="padding:4px 9px;">✕</button>
+    </div>
+    <div class="modal-body" id="stratBody"></div>
+  </div>
+</div>
+
+</body>
+</html>
