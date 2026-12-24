@@ -808,77 +808,126 @@ setInterval(loadData, 15000);
   </div>
 </div>
 <script>
-  function showToastSafe(msg) {
-    if (typeof showToast === "function") {
-      showToast(msg);
-    } else {
-      alert(msg);
+  (function () {
+    function getWidgetEl() {
+      return (
+        document.getElementById("inAppWidget") ||
+        document.getElementById("widgetPanel") ||
+        document.getElementById("floatingWidget") ||
+        document.querySelector("[data-widget]")
+      );
     }
-  }
 
-  window.shareMonitorApp = async function () {
-    const shareData = {
-      title: "Futures Monitor Pro",
-      text: "Monitoring Binance Futures USDT — @firdausy_royhan_",
-      url: window.location.href
+    function ensureMiniWidget() {
+      let el = getWidgetEl();
+      if (el) return el;
+
+      el = document.createElement("div");
+      el.id = "inAppWidget";
+      el.style.cssText =
+        "position:fixed;right:12px;bottom:76px;z-index:9999;width:270px;max-width:calc(100vw - 24px);" +
+        "background:#181A20;color:#EAECEF;border:1px solid #FCD535;border-radius:12px;" +
+        "padding:10px 12px;box-shadow:0 10px 28px rgba(0,0,0,.45);display:none;font-size:12px;";
+      el.innerHTML =
+        "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;'>" +
+        "<strong style='color:#FCD535;'>Widget FuturesPro</strong>" +
+        "<button type='button' id='closeInAppWidget' style='background:none;border:none;color:#EAECEF;font-size:16px;line-height:1;cursor:pointer;'>×</button>" +
+        "</div>" +
+        "<div id='miniWidgetStats'>Pantau sinyal NAIK/TURUN & Watchlist langsung di layar.</div>";
+      document.body.appendChild(el);
+
+      el.querySelector("#closeInAppWidget").addEventListener("click", () => {
+        el.style.display = "none";
+      });
+      return el;
+    }
+
+    function syncMiniWidgetText() {
+      const el = getWidgetEl();
+      if (!el) return;
+      const stats = el.querySelector("#miniWidgetStats");
+      if (!stats) return;
+      const cards = Array.from(document.querySelectorAll("div, section")).filter((n) =>
+        /Total Pair USDT/i.test(n.textContent || "")
+      );
+      const raw = cards.length ? cards[cards.length - 1].innerText.replace(/\s+/g, " ").trim() : "";
+      if (raw) stats.textContent = raw.slice(0, 140);
+    }
+
+    window.toggleInAppWidgetSafe = function () {
+      const el = ensureMiniWidget();
+      const isHidden = getComputedStyle(el).display === "none";
+      el.style.display = isHidden ? "block" : "none";
+      if (isHidden) syncMiniWidgetText();
     };
-    try {
-      if (navigator.share) {
-        await navigator.share(shareData);
-        return;
+
+    window.openFloatingWidgetSafe = function () {
+      if (typeof toggleWidget === "function") {
+        try {
+          toggleWidget();
+          return;
+        } catch (e) {}
       }
-    } catch (e) {}
+      window.toggleInAppWidgetSafe();
+    };
 
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      showToastSafe("Link berhasil disalin.");
-    } catch (e) {
-      prompt("Salin link ini:", window.location.href);
-    }
-  };
-
-  window.openFloatingWidgetSafe = async function () {
-    if ("documentPictureInPicture" in window) {
+    window.shareMonitorApp = async function () {
+      const shareData = {
+        title: "Futures Monitor Pro",
+        text: "Monitoring Binance Futures USDT — @firdausy_royhan_",
+        url: window.location.href
+      };
       try {
-        const pipWin = await window.documentPictureInPicture.requestWindow({
-          width: 360,
-          height: 240
-        });
-        pipWin.document.body.style.cssText =
-          "margin:0;padding:12px;background:#0B0E11;color:#EAECEF;font-family:sans-serif;";
-        pipWin.document.body.innerHTML =
-          "<strong>Futures Monitor Pro</strong><p>PiP aktif. Buka tab utama untuk pantauan penuh.</p>";
-        return;
+        if (navigator.share) {
+          await navigator.share(shareData);
+          return;
+        }
       } catch (e) {}
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        alert("Link berhasil disalin.");
+      } catch (e) {
+        prompt("Salin link ini:", window.location.href);
+      }
+    };
+
+    function bindButtons() {
+      document.querySelectorAll("button").forEach((btn) => {
+        const label = (btn.textContent || "").toLowerCase();
+        if (label.includes("widget dalam app") && !btn.dataset.boundInApp) {
+          btn.dataset.boundInApp = "1";
+          btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            window.toggleInAppWidgetSafe();
+          });
+        }
+        if (label.includes("widget mengambang") && !btn.dataset.boundPipFix) {
+          btn.dataset.boundPipFix = "1";
+          btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            window.openFloatingWidgetSafe();
+          });
+        }
+        if (label.includes("bagikan") && !btn.dataset.boundShareFix) {
+          btn.dataset.boundShareFix = "1";
+          btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            window.shareMonitorApp();
+          });
+        }
+      });
     }
 
-    if (typeof toggleWidget === "function") {
-      toggleWidget();
-      return;
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", bindButtons);
+    } else {
+      bindButtons();
     }
-    showToastSafe("Widget mengambang (PiP) tidak didukung di browser HP ini.");
-  };
-
-  document.addEventListener("DOMContentLoaded", () => {
-    document.querySelectorAll("button").forEach((btn) => {
-      const label = (btn.textContent || "").toLowerCase();
-      if (label.includes("bagikan") && !btn.dataset.boundShare) {
-        btn.dataset.boundShare = "1";
-        btn.addEventListener("click", (e) => {
-          e.preventDefault();
-          window.shareMonitorApp();
-        });
-      }
-      if (label.includes("widget mengambang") && !btn.dataset.boundPip) {
-        btn.dataset.boundPip = "1";
-        btn.addEventListener("click", (e) => {
-          e.preventDefault();
-          window.openFloatingWidgetSafe();
-        });
-      }
-    });
-  });
+  })();
 </script>
+
+  
+
 
 </body>
 </html>
