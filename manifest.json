@@ -1,0 +1,16 @@
+{
+  "name": "Futures Monitor Pro — @firdausy_royhan_",
+  "short_name": "FuturesPro",
+  "description": "Aplikasi monitoring Binance Futures USDT dengan alarm dan strategi otomatis milik @firdausy_royhan_",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0B0E11",
+  "theme_color": "#FCD535",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/6001/6001368.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
