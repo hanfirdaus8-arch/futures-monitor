@@ -521,10 +521,11 @@
     $("thPct").textContent = `Perubahan (${state.tf})`;
 
     let list = state.coins.filter(c => !q || c.symbol.includes(q));
-    if (state.mode === "pump") list = list.filter(c => getStatus(c.pct) === "NAIK");
+        if (state.mode === "pump") list = list.filter(c => getStatus(c.pct) === "NAIK");
     else if (state.mode === "dump") list = list.filter(c => getStatus(c.pct) === "TURUN");
-    else if (state.mode === "vol") list = [...list].sort((a, b) => b.vol - a.vol);
-    else if (state.mode === "pin") list = list.filter(c => state.pinned.includes(c.symbol));
+    else if (state.mode === "vol") list = [...list].sort((a, b) => (b.vol || b.quoteVolume || 0) - (a.vol || a.quoteVolume || 0));
+    else if (state.mode === "pin" || state.mode === "watch") list = list.filter(c => state.pinned.includes(c.symbol));
+
 
     $("tbody").innerHTML = list.map(c => {
       const st = getStatus(c.pct);
@@ -785,6 +786,22 @@
         if (document.pictureInPictureEnabled) await video.requestPictureInPicture();
         else showToast("PiP tidak didukung browser ini. Gunakan Widget Dalam App.");
       } catch (_) { showToast("Gagal membuka PiP. Gunakan Widget Dalam App."); }
+       const statCards = document.querySelectorAll(".stats .stat");
+    const statModes = ["all", "pump", "dump", "watch"];
+    statCards.forEach((card, idx) => {
+      const mode = statModes[idx];
+      if (!mode) return;
+      card.style.cursor = "pointer";
+      card.onclick = () => {
+        state.mode = mode;
+        document.querySelectorAll(".tab").forEach(t => {
+          t.classList.toggle("active", t.dataset.mode === mode);
+        });
+        render();
+        const tbl = document.querySelector("table") || document.querySelector(".wrap");
+        if (tbl) tbl.scrollIntoView({ behavior: "smooth", block: "start" });
+      };
+
     };
 
     const el = $("floatWidget");
