@@ -382,6 +382,11 @@
     if (n >= 1e6) return "$" + (n / 1e6).toFixed(2) + "M";
     return "$" + Math.round(n / 1e3) + "K";
   }
+  function fmtPctDiff(entry, target) {
+    if (!entry || entry <= 0) return "0.00%";
+    const diff = ((target - entry) / entry) * 100;
+    return (diff >= 0 ? "+" : "") + diff.toFixed(2) + "%";
+  }
 
   function playAlarm() {
     if (!state.sound) return;
@@ -644,20 +649,21 @@
             <span>${tf.label} (${tf.id})</span>
             <span style="color:var(--text);font-weight:600;">Harga: $${fmtPrice(plan.close)}</span>
           </div>
-          <div class="strat-grid">
-            <div class="strat-box strat-long">
-              <strong class="lbl">Entry Long</strong>
-              Entry: <strong>${fmtPrice(plan.long.entry)}</strong><br/>
-              TP: <span class="up">${fmtPrice(plan.long.tp)}</span><br/>
-              SL: <span class="down">${fmtPrice(plan.long.sl)}</span>
-            </div>
-            <div class="strat-box strat-short">
-              <strong class="lbl">Entry Short</strong>
-              Entry: <strong>${fmtPrice(plan.short.entry)}</strong><br/>
-              TP: <span class="up">${fmtPrice(plan.short.tp)}</span><br/>
-              SL: <span class="down">${fmtPrice(plan.short.sl)}</span>
-            </div>
+                  <div class="strat-grid">
+          <div class="strat-box strat-long">
+            <strong class="lbl">Entry Long</strong>
+            Entry: <strong>${fmtPrice(plan.long.entry)}</strong><br/>
+            TP: <span class="up">${fmtPrice(plan.long.tp)} (${fmtPctDiff(plan.long.entry, plan.long.tp)})</span><br/>
+            SL: <span class="down">${fmtPrice(plan.long.sl)} (${fmtPctDiff(plan.long.entry, plan.long.sl)})</span>
           </div>
+          <div class="strat-box strat-short">
+            <strong class="lbl">Entry Short</strong>
+            Entry: <strong>${fmtPrice(plan.short.entry)}</strong><br/>
+            TP: <span class="up">${fmtPrice(plan.short.tp)} (${fmtPctDiff(plan.short.entry, plan.short.tp)})</span><br/>
+            SL: <span class="down">${fmtPrice(plan.short.sl)} (${fmtPctDiff(plan.short.entry, plan.short.sl)})</span>
+          </div>
+        </div>
+
         </div>
       `;
     }));
