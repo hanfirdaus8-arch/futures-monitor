@@ -387,6 +387,42 @@
     const diff = ((target - entry) / entry) * 100;
     return (diff >= 0 ? "+" : "") + diff.toFixed(2) + "%";
   }
+  function riskPct(side, entry, sl) {
+    if (!entry || entry <= 0 || !Number.isFinite(sl)) return "0.00%";
+    const loss = side === "long" ? ((entry - sl) / entry) * 100 : ((sl - entry) / entry) * 100;
+    return "-" + Math.max(0, loss).toFixed(2) + "%";
+  }
+
+  async function loadCoinNews(sym) {
+    const base = sym.replace("USDT", "").toUpperCase();
+    const fallbackHtml = `
+      <div class="strat-tf">
+        <div class="strat-tf-title"><span>Berita Fundamental (${base})</span></div>
+        <div style="font-size:12px;color:var(--muted);line-height:1.5;">
+          Belum ada berita terbaru khusus ${base}.
+          <a href="https://www.google.com/search?q=${encodeURIComponent(base + ' crypto futures news')}" target="_blank" rel="noopener" style="color:var(--yellow);">Cari berita ${base}</a>
+        </div>
+      </div>`;
+    try {
+      const res = await fetch(`https://min-api.cryptocompare.com/data/v2/news/?lang=EN&categories=${encodeURIComponent(base)}`);
+      if (!res.ok) return fallbackHtml;
+      const json = await res.json();
+      const items = (json.Data || []).slice(0, 3);
+      if (!items.length) return fallbackHtml;
+      return `
+        <div class="strat-tf">
+          <div class="strat-tf-title"><span>Berita Fundamental (${base})</span></div>
+          ${items.map(n => `
+            <div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;">
+              <a href="${n.url}" target="_blank" rel="noopener" style="color:var(--text);text-decoration:none;font-weight:600;">${n.title}</a>
+              <div style="font-size:10px;color:var(--muted);margin-top:2px;">${n.source || "News"}</div>
+            </div>
+          `).join("")}
+        </div>`;
+    } catch (_) {
+      return fallbackHtml;
+    }
+  }
 
   function playAlarm() {
     if (!state.sound) return;
@@ -649,20 +685,23 @@
             <span>${tf.label} (${tf.id})</span>
             <span style="color:var(--text);font-weight:600;">Harga: $${fmtPrice(plan.close)}</span>
           </div>
-                  <div class="strat-grid">
+                          <div class="strat-grid">
           <div class="strat-box strat-long">
             <strong class="lbl">Entry Long</strong>
             Entry: <strong>${fmtPrice(plan.long.entry)}</strong><br/>
             TP: <span class="up">${fmtPrice(plan.long.tp)} (${fmtPctDiff(plan.long.entry, plan.long.tp)})</span><br/>
-            SL: <span class="down">${fmtPrice(plan.long.sl)} (${fmtPctDiff(plan.long.entry, plan.long.sl)})</span>
+            SL: <span class="down">${fmtPrice(plan.long.sl)} (${fmtPctDiff(plan.long.entry, plan.long.sl)})</span><br/>
+            Risk: <span class="down">${riskPct("long", plan.long.entry, plan.long.sl)}</span>
           </div>
           <div class="strat-box strat-short">
             <strong class="lbl">Entry Short</strong>
             Entry: <strong>${fmtPrice(plan.short.entry)}</strong><br/>
             TP: <span class="up">${fmtPrice(plan.short.tp)} (${fmtPctDiff(plan.short.entry, plan.short.tp)})</span><br/>
-            SL: <span class="down">${fmtPrice(plan.short.sl)} (${fmtPctDiff(plan.short.entry, plan.short.sl)})</span>
+            SL: <span class="down">${fmtPrice(plan.short.sl)} (${fmtPctDiff(plan.short.entry, plan.short.sl)})</span><br/>
+            Risk: <span class="down">${riskPct("short", plan.short.entry, plan.short.sl)}</span>
           </div>
         </div>
+
 
         </div>
       `;
@@ -673,6 +712,10 @@
         * Perhitungan otomatis berbasis rentang 14 candle terakhir (ATR sederhana). Bukan saran keuangan.
       </div>
     `;
+        loadCoinNews(sym).then(html => {
+      if ($("stratBody")) $("stratBody").insertAdjacentHTML("beforeend", html);
+    });
+
   }
 
   function bindEvents() {
@@ -680,7 +723,9 @@
     document.querySelectorAll(".tab").forEach(b => {
       b.onclick = () => {
         document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
-        b.classList.add("active");
+                x.classList.remove("active");
+     b.classList.add("active");
+
         state.mode = b.dataset.mode;
         render();
       };
