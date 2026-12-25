@@ -90,6 +90,7 @@
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 8px; padding: 10px 12px;
     }
+    .stat.active-stat { border-color: var(--yellow); box-shadow: 0 0 0 1px rgba(252,213,53,0.35); }
     .stat .l { font-size: 11px; color: var(--muted); }
     .stat .v { font-size: 18px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
 
@@ -192,6 +193,24 @@
       font-size: 13px; font-weight: 700; color: var(--yellow);
       margin-bottom: 8px; display: flex; justify-content: space-between;
     }
+    .ls-ratio-wrap { margin-bottom: 9px; }
+    .ls-ratio-labels {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 11px; font-weight: 700; margin-bottom: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .ls-bar {
+      position: relative; height: 8px; border-radius: 999px;
+      background: var(--red); overflow: hidden; display: flex;
+    }
+    .ls-bar-long {
+      height: 100%; background: var(--green);
+      transition: width 0.25s ease;
+    }
+    .ls-bar-marker {
+      position: absolute; top: -2px; bottom: -2px; width: 2px;
+      background: var(--yellow); z-index: 2;
+    }
     .strat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .strat-box {
       padding: 9px; border-radius: 6px; font-size: 12px; line-height: 1.55;
@@ -269,10 +288,10 @@
   </div>
 
   <div class="stats">
-    <div class="stat"><div class="l">Total Pair USDT</div><div class="v" id="stTotal">0</div></div>
-    <div class="stat"><div class="l" id="lblPump">Sinyal NAIK</div><div class="v up" id="stPump">0</div></div>
-    <div class="stat"><div class="l" id="lblDump">Sinyal TURUN</div><div class="v down" id="stDump">0</div></div>
-    <div class="stat"><div class="l">Watchlist (★)</div><div class="v" style="color:var(--yellow)" id="stPin">0</div></div>
+    <div class="stat" data-mode="all"><div class="l">Total Pair USDT</div><div class="v" id="stTotal">0</div></div>
+    <div class="stat" data-mode="pump"><div class="l" id="lblPump">Sinyal NAIK</div><div class="v up" id="stPump">0</div></div>
+    <div class="stat" data-mode="dump"><div class="l" id="lblDump">Sinyal TURUN</div><div class="v down" id="stDump">0</div></div>
+    <div class="stat" data-mode="pin"><div class="l">Watchlist (★)</div><div class="v" style="color:var(--yellow)" id="stPin">0</div></div>
   </div>
 
   <div class="toolbar">
@@ -503,6 +522,15 @@
     }));
   }
 
+  function syncActiveUI() {
+    document.querySelectorAll(".tab").forEach(t => {
+      t.classList.toggle("active", t.dataset.mode === state.mode);
+    });
+    document.querySelectorAll(".stats .stat").forEach(card => {
+      card.classList.toggle("active-stat", card.dataset.mode === state.mode);
+    });
+  }
+
   function render() {
     const q = state.query.trim().toUpperCase();
     let pumpCount = 0, dumpCount = 0;
@@ -521,11 +549,12 @@
     $("thPct").textContent = `Perubahan (${state.tf})`;
 
     let list = state.coins.filter(c => !q || c.symbol.includes(q));
-        if (state.mode === "pump") list = list.filter(c => getStatus(c.pct) === "NAIK");
+    if (state.mode === "pump") list = list.filter(c => getStatus(c.pct) === "NAIK");
     else if (state.mode === "dump") list = list.filter(c => getStatus(c.pct) === "TURUN");
-    else if (state.mode === "vol") list = [...list].sort((a, b) => (b.vol || b.quoteVolume || 0) - (a.vol || a.quoteVolume || 0));
+    else if (state.mode === "vol") list = [...list].sort((a, b) => (b.vol || 0) - (a.vol || 0));
     else if (state.mode === "pin" || state.mode === "watch") list = list.filter(c => state.pinned.includes(c.symbol));
 
+    syncActiveUI();
 
     $("tbody").innerHTML = list.map(c => {
       const st = getStatus(c.pct);
@@ -628,14 +657,42 @@
     }
   }
 
-  function calcPlan(candles) {
+  function calcLongShortRatio(candles, fallbackPct = 0) {
+    if (!candles || !candles.length) {
+      const bias = Math.max(-25, Math.min(25, fallbackPct * 1.4));
+      const longPct = Math.round((50 + bias) * 10) / 10;
+      return { longPct, shortPct: Math.round((100 - longPct) * 10) / 10 };
+    }
+    let bullScore = 0, bearScore = 0;
+    candles.forEach(k => {
+      const open = Number(k[1]);
+      const high = Number(k[2]);
+      const low = Number(k[3]);
+      const close = Number(k[4]);
+      const vol = Math.max(Number(k[5] || 1), 1);
+      const range = Math.max(high - low, 1e-9);
+      const bodyRatio = (close - open) / range;
+      const posRatio = (close - low) / range;
+      const weight = Math.log10(vol + 10);
+      if (close >= open) bullScore += (0.5 + bodyRatio * 0.5 + posRatio * 0.25) * weight;
+      else bearScore += (0.5 + Math.abs(bodyRatio) * 0.5 + (1 - posRatio) * 0.25) * weight;
+    });
+    const total = Math.max(bullScore + bearScore, 1e-9);
+    const longPct = Math.max(15, Math.min(85, Math.round((bullScore / total) * 1000) / 10));
+    const shortPct = Math.round((100 - longPct) * 10) / 10;
+    return { longPct, shortPct };
+  }
+
+  function calcPlan(candles, fallbackPct = 0) {
     if (!candles || !candles.length) return null;
     const last = candles[candles.length - 1];
     const close = Number(last[4]);
     const ranges = candles.map(k => Math.max(Number(k[2]) - Number(k[3]), 0));
     const vol = Math.max(ranges.reduce((a, b) => a + b, 0) / ranges.length, close * 0.002);
+    const ratio = calcLongShortRatio(candles, fallbackPct);
     return {
       close,
+      ratio,
       long:  { entry: close, tp: close + vol * 2.2, sl: Math.max(1e-7, close - vol * 1.2) },
       short: { entry: close, tp: Math.max(1e-7, close - vol * 2.2), sl: close + vol * 1.2 }
     };
@@ -660,19 +717,21 @@
     ];
     const coin = state.coins.find(c => c.symbol === sym);
     const fallbackPrice = coin ? coin.price : 0;
+    const fallbackPct = coin ? Number(coin.pct || 0) : 0;
 
     const sections = await Promise.all(tfs.map(async tf => {
       let plan = null;
       try {
         const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${tf.id}&limit=14`);
         const k = await r.json();
-        if (Array.isArray(k) && k.length) plan = calcPlan(k);
+        if (Array.isArray(k) && k.length) plan = calcPlan(k, fallbackPct);
       } catch (_) {}
 
       if (!plan && fallbackPrice > 0) {
         const v = fallbackPrice * tf.mult;
         plan = {
           close: fallbackPrice,
+          ratio: calcLongShortRatio(null, fallbackPct),
           long:  { entry: fallbackPrice, tp: fallbackPrice + v * 1.8, sl: Math.max(1e-7, fallbackPrice - v) },
           short: { entry: fallbackPrice, tp: Math.max(1e-7, fallbackPrice - v * 1.8), sl: fallbackPrice + v }
         };
@@ -680,57 +739,72 @@
       if (!plan) {
         return `<div class="strat-tf"><div class="strat-tf-title">${tf.label}</div><div style="font-size:12px;color:var(--muted);">Data belum tersedia.</div></div>`;
       }
+      const { longPct, shortPct } = plan.ratio;
+      const biasText = longPct >= shortPct ? "Bias Long" : "Bias Short";
       return `
         <div class="strat-tf">
           <div class="strat-tf-title">
             <span>${tf.label} (${tf.id})</span>
             <span style="color:var(--text);font-weight:600;">Harga: $${fmtPrice(plan.close)}</span>
           </div>
-                          <div class="strat-grid">
-          <div class="strat-box strat-long">
-            <strong class="lbl">Entry Long</strong>
-            Entry: <strong>${fmtPrice(plan.long.entry)}</strong><br/>
-            TP: <span class="up">${fmtPrice(plan.long.tp)} (${fmtPctDiff(plan.long.entry, plan.long.tp)})</span><br/>
-            SL: <span class="down">${fmtPrice(plan.long.sl)} (${fmtPctDiff(plan.long.entry, plan.long.sl)})</span><br/>
-            Risk: <span class="down">${riskPct("long", plan.long.entry, plan.long.sl)}</span>
+          <div class="ls-ratio-wrap">
+            <div class="ls-ratio-labels">
+              <span class="up">Long ${longPct.toFixed(1)}%</span>
+              <span style="color:var(--yellow);font-size:10px;">${biasText}</span>
+              <span class="down">Short ${shortPct.toFixed(1)}%</span>
+            </div>
+            <div class="ls-bar" title="Estimasi Rasio Long/Short (${longPct}% / ${shortPct}%)">
+              <div class="ls-bar-long" style="width:${longPct}%;"></div>
+              <div class="ls-bar-marker" style="left:${longPct}%;"></div>
+            </div>
           </div>
-          <div class="strat-box strat-short">
-            <strong class="lbl">Entry Short</strong>
-            Entry: <strong>${fmtPrice(plan.short.entry)}</strong><br/>
-            TP: <span class="up">${fmtPrice(plan.short.tp)} (${fmtPctDiff(plan.short.entry, plan.short.tp)})</span><br/>
-            SL: <span class="down">${fmtPrice(plan.short.sl)} (${fmtPctDiff(plan.short.entry, plan.short.sl)})</span><br/>
-            Risk: <span class="down">${riskPct("short", plan.short.entry, plan.short.sl)}</span>
+          <div class="strat-grid">
+            <div class="strat-box strat-long">
+              <strong class="lbl">Entry Long</strong>
+              Entry: <strong>${fmtPrice(plan.long.entry)}</strong><br/>
+              TP: <span class="up">${fmtPrice(plan.long.tp)} (${fmtPctDiff(plan.long.entry, plan.long.tp)})</span><br/>
+              SL: <span class="down">${fmtPrice(plan.long.sl)} (${fmtPctDiff(plan.long.entry, plan.long.sl)})</span><br/>
+              Risk: <span class="down">${riskPct("long", plan.long.entry, plan.long.sl)}</span>
+            </div>
+            <div class="strat-box strat-short">
+              <strong class="lbl">Entry Short</strong>
+              Entry: <strong>${fmtPrice(plan.short.entry)}</strong><br/>
+              TP: <span class="up">${fmtPrice(plan.short.tp)} (${fmtPctDiff(plan.short.entry, plan.short.tp)})</span><br/>
+              SL: <span class="down">${fmtPrice(plan.short.sl)} (${fmtPctDiff(plan.short.entry, plan.short.sl)})</span><br/>
+              Risk: <span class="down">${riskPct("short", plan.short.entry, plan.short.sl)}</span>
+            </div>
           </div>
-        </div>
-
-
         </div>
       `;
     }));
 
     body.innerHTML = sections.join("") + `
       <div class="strat-note">
-        * Perhitungan otomatis berbasis rentang 14 candle terakhir (ATR sederhana). Bukan saran keuangan.
+        * Garis % Long/Short merupakan estimasi teknikal berbasis struktur & volume 14 candle terakhir (bukan data orderbook/akun Binance privat). Bukan saran keuangan.
       </div>
     `;
-        loadCoinNews(sym).then(html => {
+    loadCoinNews(sym).then(html => {
       if ($("stratBody")) $("stratBody").insertAdjacentHTML("beforeend", html);
     });
+  }
 
+  function setModeAndScroll(mode) {
+    state.mode = mode;
+    render();
+    const tbl = document.querySelector(".table-box") || document.querySelector("table");
+    if (tbl) tbl.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function bindEvents() {
     if ($("searchInput")) $("searchInput").oninput = e => { state.query = e.target.value; render(); };
-    document.querySelectorAll(".tab").forEach(b => {
-      b.onclick = () => {
-        document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
-                x.classList.remove("active");
-     b.classList.add("active");
 
-        state.mode = b.dataset.mode;
+    document.querySelectorAll(".tab").forEach(b => {
+      b.addEventListener("click", () => {
+        state.mode = b.dataset.mode || "all";
         render();
-      };
+      });
     });
+
     if ($("btnApply")) $("btnApply").onclick = () => {
       state.tf = $("selTf").value;
       const p = parseFloat($("inPump").value);
@@ -741,6 +815,7 @@
       showToast(`Filter aktif: TF ${state.tf} | Naik ≥${state.pumpPct}% | Turun ≤${state.dumpPct}%`);
       loadData();
     };
+
     if ($("btnRefresh")) $("btnRefresh").onclick = loadData;
     if ($("stratClose")) $("stratClose").onclick = () => $("stratModal")?.classList.remove("show");
     if ($("stratModal")) $("stratModal").onclick = e => { if (e.target.id === "stratModal") $("stratModal").classList.remove("show"); };
@@ -785,26 +860,18 @@
         await video.play();
         if (document.pictureInPictureEnabled) await video.requestPictureInPicture();
         else showToast("PiP tidak didukung browser ini. Gunakan Widget Dalam App.");
-            } catch (_) {
+      } catch (_) {
         showToast("Gagal membuka PiP. Gunakan Widget Dalam App.");
       }
     };
 
+    const fallbackModes = ["all", "pump", "dump", "pin"];
     document.querySelectorAll(".stats .stat").forEach((card, idx) => {
-      const mode = ["all", "pump", "dump", "pin"][idx];
+      const mode = card.dataset.mode || fallbackModes[idx];
       if (!mode) return;
       card.style.cursor = "pointer";
-      card.onclick = () => {
-        state.mode = mode;
-        document.querySelectorAll(".tab").forEach(t => {
-          t.classList.toggle("active", t.dataset.mode === mode);
-        });
-        render();
-        const tbl = document.querySelector("table") || document.querySelector(".wrap");
-        if (tbl) tbl.scrollIntoView({ behavior: "smooth", block: "start" });
-      };
+      card.addEventListener("click", () => setModeAndScroll(mode));
     });
-
 
     const el = $("floatWidget");
     const handle = $("fwDrag");
