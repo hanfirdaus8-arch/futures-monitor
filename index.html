@@ -785,11 +785,13 @@
         await video.play();
         if (document.pictureInPictureEnabled) await video.requestPictureInPicture();
         else showToast("PiP tidak didukung browser ini. Gunakan Widget Dalam App.");
-      } catch (_) { showToast("Gagal membuka PiP. Gunakan Widget Dalam App."); }
-       const statCards = document.querySelectorAll(".stats .stat");
-    const statModes = ["all", "pump", "dump", "watch"];
-    statCards.forEach((card, idx) => {
-      const mode = statModes[idx];
+            } catch (_) {
+        showToast("Gagal membuka PiP. Gunakan Widget Dalam App.");
+      }
+    };
+
+    document.querySelectorAll(".stats .stat").forEach((card, idx) => {
+      const mode = ["all", "pump", "dump", "pin"][idx];
       if (!mode) return;
       card.style.cursor = "pointer";
       card.onclick = () => {
@@ -801,8 +803,8 @@
         const tbl = document.querySelector("table") || document.querySelector(".wrap");
         if (tbl) tbl.scrollIntoView({ behavior: "smooth", block: "start" });
       };
+    });
 
-    };
 
     const el = $("floatWidget");
     const handle = $("fwDrag");
