@@ -807,372 +807,541 @@ setInterval(loadData, 15000);
     <div class="modal-body" id="stratBody"></div>
   </div>
 </div>
-<script>
-(function(){
-  const findModal = () =>
-    document.getElementById("stratModal") ||
-    Array.from(document.querySelectorAll("div")).find(
-      d => (d.textContent || "").includes("Strategi Futures") && d.querySelector("#stratBody,[id*='stratBody' i]")
-    ) || null;
+    <script>
+(function () {
+  if (window.__fpPatchV27) return;
+  window.__fpPatchV27 = true;
 
-  const closeModal = () => {
-    const m = findModal();
-    if (!m) return;
-    const b = m.closest(".modal-backdrop") || m;
-    [b, m].forEach(el => {
-      el.classList.remove("open", "show", "active");
-      el.style.display = "none";
-    });
-    const body = document.getElementById("stratBody");
-    if (body) {
-      delete body.dataset.tfPair;
-      const ex = body.querySelector("#fpExtraTfBox");
-      if (ex) ex.remove();
-    }
-  };
+  const COIN_KEY = "futurespro_widget_coins_v1";
+  const ALERT_KEY = "futurespro_price_alerts_v1";
+  const ALARM_ACTIVE_KEY = "futurespro_alarm_active_v1";
 
-  document.addEventListener("click", e => {
-    const btn = e.target && e.target.closest ? e.target.closest("button,[role='button']") : null;
-    if (!btn) return;
-    const txt = (btn.textContent || "").trim();
-    const isClose = btn.id === "stratClose" || txt === "×" || txt === "X" || txt === "✕";
-    if (isClose && (btn.closest("#stratModal") || btn.closest(".modal-head"))) {
-      e.preventDefault();
-      closeModal();
-    }
-  }, false);
+  let audioCtx = null;
+  let widgetTimer = null;
+  let alertTimer = null;
+  let enrichTimer = null;
+  let activeEnrichPair = "";
+  const lastPrices = new Map();
 
-  const bar = (lbl, l, s) => {
-    const tot = Math.max(0.01, l) + Math.max(0.01, s);
-    const lp = Math.round((Math.max(0.01, l) / tot) * 100);
-    const sp = 100 - lp;
-    const st = lp === sp ? "Seimbang (50%/50%)" : lp > sp ? `LONG lebih kuat (${lp}%)` : `SHORT lebih kuat (${sp}%)`;
-    return `<div style="border:1px solid #2B3139;border-radius:10px;padding:10px;margin-top:10px;background:#14171C;"><div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12px;"><strong style="color:#FCD535;">Risiko ${lbl}</strong><span>${st}</span></div><div style="display:flex;height:12px;border-radius:999px;overflow:hidden;background:#2B3139;"><div style="width:${lp}%;background:#2ebd85;"></div><div style="width:${sp}%;background:#f6465d;"></div></div><div style="display:flex;justify-content:space-between;margin-top:5px;font-size:11px;"><span style="color:#2ebd85;">LONG: ${lp}%</span><span style="color:#f6465d;">SHORT: ${sp}%</span></div></div>`;
-  };
-
-  async function tf(pair, iv, lbl) {
-    const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(pair)}&interval=${iv}&limit=15`);
-    if (!r.ok) throw 0;
-    const rows = await r.json();
-    const p = parseFloat(rows[rows.length - 1][4]);
-    const op = parseFloat(rows[rows.length - 1][1]);
-    const prev = rows.slice(-15, -1);
-    const atr = prev.reduce((a, x) => a + (parseFloat(x[2]) - parseFloat(x[3])), 0) / prev.length;
-    const st = atr > 0 ? atr : p * 0.006;
-    const rr = 1.8;
-    const f = n => n >= 100 ? n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : n >= 1 ? n.toFixed(4) : n.toPrecision(4);
-    return `<div style="border:1px solid #2B3139;border-radius:10px;padding:10px;margin-top:10px;background:#181A20;"><div style="display:flex;justify-content:space-between;margin-bottom:6px;"><strong>${lbl}</strong><span>Harga: $${f(p)}</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;"><div style="background:#0f291e;padding:8px;border-radius:8px;"><div style="color:#2ebd85;font-weight:700;">ENTRY LONG</div><div>Entry: ${f(p)}</div><div>TP: ${f(p + st * rr)}</div><div>SL: ${f(p - st)}</div></div><div style="background:#2c1215;padding:8px;border-radius:8px;"><div style="color:#f6465d;font-weight:700;">ENTRY SHORT</div><div>Entry: ${f(p)}</div><div>TP: ${f(p - st * rr)}</div><div>SL: ${f(p + st)}</div></div></div>${bar(iv, Math.max(0.1, (p - op) / st + 1.2), Math.max(0.1, (op - p) / st + 1.2))}</div>`;
+  function toast(msg) {
+    const prev = document.getElementById("fpToastV27");
+    if (prev) prev.remove();
+    const el = document.createElement("div");
+    el.id = "fpToastV27";
+    el.textContent = msg;
+    el.style.cssText = [
+      "position:fixed",
+      "left:50%",
+      "bottom:18px",
+      "transform:translateX(-50%)",
+      "z-index:2147483647",
+      "background:#2B3139",
+      "color:#FCD535",
+      "border:1px solid #FCD535",
+      "padding:9px 14px",
+      "border-radius:10px",
+      "font:700 12px/1.35 system-ui,sans-serif",
+      "max-width:92vw",
+      "text-align:center",
+      "box-shadow:0 8px 24px rgba(0,0,0,.55)"
+    ].join(";");
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 2600);
   }
 
-  async function enrich() {
-    const t = document.getElementById("stratTitle");
-    const b = document.getElementById("stratBody");
-    const mModal = findModal();
-    if (!t || !b || !mModal) return;
-    if (getComputedStyle(mModal).display === "none") return;
-    const m = (t.textContent || "").match(/([A-Z0-9]+)\/USDT/i);
-    if (!m || !b.innerHTML.trim()) return;
-    const pair = m[1].toUpperCase() + "USDT";
-    if (b.dataset.tfPair === pair && b.querySelector("#fpExtraTfBox")) return;
-    b.dataset.tfPair = pair;
-    let box = b.querySelector("#fpExtraTfBox") || Object.assign(document.createElement("div"), { id: "fpExtraTfBox" });
-    if (!box.parentNode) b.appendChild(box);
-    box.innerHTML = "<div style='margin-top:8px;opacity:.85;'>Memuat 1h, 1d & statistik risiko...</div>";
+  function fmtPrice(num) {
+    if (!Number.isFinite(num)) return "-";
+    if (num >= 1000) return num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (num >= 1) return num.toFixed(4);
+    return num.toPrecision(4);
+  }
+
+  function beep() {
     try {
-      
-      const [h1, d1] = await Promise.all([tf(pair, "1h", "1 Jam (1h)"), tf(pair, "1d", "1 Hari (1d)")]);
-      box.innerHTML = bar("1m-15m", 1.15, 0.95) + h1 + d1;
-    } catch {
-      box.innerHTML = "<div style='margin-top:8px;color:#f6465d;'>Gagal memuat data 1h/1d.</div>";
-    }
-  }
-
-  setInterval(enrich, 1200);
-})();
-</script>
-
-<script>
-(function(){
-  const CK="futurespro_widget_coins_v1";
-  const AK="futurespro_alarm_active_v1";
-  const RK="futurespro_price_alerts_v1";
-  let audioCtx=null;
-  let widgetTimer=null;
-  const lastTickPrice=new Map();
-
-  const toast=(m)=>{
-    const o=document.getElementById("fpSafeToast");
-    if(o)o.remove();
-    const d=document.createElement("div");
-    d.id="fpSafeToast";
-    d.textContent=m;
-    d.style.cssText="position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483647;background:#2B3139;color:#FCD535;border:1px solid #FCD535;padding:9px 14px;border-radius:10px;font-size:12px;font-weight:700;max-width:92vw;text-align:center;";
-    document.body.appendChild(d);
-    setTimeout(()=>d.remove(),2600);
-  };
-
-  const beep=()=>{
-    try{
-      const Ctx=window.AudioContext||window.webkitAudioContext;
-      if(!Ctx)return;
-      audioCtx=audioCtx||new Ctx();
-      if(audioCtx.state==="suspended")audioCtx.resume();
-      const osc=audioCtx.createOscillator();
-      const gain=audioCtx.createGain();
-      osc.type="triangle";
-      osc.frequency.value=980;
-      gain.gain.value=0.12;
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtor) return;
+      audioCtx = audioCtx || new AudioCtor();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = 980;
+      gain.gain.value = 0.12;
       osc.connect(gain);
       gain.connect(audioCtx.destination);
       osc.start();
-      setTimeout(()=>osc.stop(),260);
-    }catch{}
-  };
+      setTimeout(() => osc.stop(), 240);
+    } catch (_) {}
+  }
 
-  const fmtPrice=(n)=>{
-    if(!Number.isFinite(n))return "-";
-    if(n>=1000)return n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
-    if(n>=1)return n.toFixed(4);
-    return n.toPrecision(4);
-  };
+  async function fetchJsonTimeout(url, ms = 7000) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const id = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+    try {
+      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return await res.json();
+    } finally {
+      if (id) clearTimeout(id);
+    }
+  }
 
-  const getAlerts=()=>{
-    try{const r=JSON.parse(localStorage.getItem(RK)||"[]");return Array.isArray(r)?r:[];}
-    catch{return [];}
-  };
-  const saveAlerts=(arr)=>{
-    try{localStorage.setItem(RK,JSON.stringify(arr));}catch{}
-  };
+  function getCoins() {
+    const raw = localStorage.getItem(COIN_KEY) || "BTC,ETH,SOL,CLO";
+    return raw
+      .split(",")
+      .map((s) => s.trim().toUpperCase().replace(/USDT$/i, ""))
+      .filter(Boolean);
+  }
 
-  const ensureAlarmModal=()=>{
-    let m=document.getElementById("fpPriceAlertModal");
-    if(m)return m;
-    m=document.createElement("div");
-    m.id="fpPriceAlertModal";
-    m.style.cssText="position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;padding:14px;";
-    m.innerHTML=`
-      <div style="width:100%;max-width:390px;background:#181A20;color:#EAECEF;border:1px solid #FCD535;border-radius:14px;padding:14px;font-size:12px;box-shadow:0 16px 40px rgba(0,0,0,.75);">
+  function getAlerts() {
+    try {
+      const data = JSON.parse(localStorage.getItem(ALERT_KEY) || "[]");
+      return Array.isArray(data) ? data : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveAlerts(list) {
+    try {
+      localStorage.setItem(ALERT_KEY, JSON.stringify(list));
+    } catch (_) {}
+  }
+
+  function resetStrategyBox() {
+    const body = document.getElementById("stratBody");
+    if (!body) return;
+    delete body.dataset.fpPair;
+    activeEnrichPair = "";
+    const extra = body.querySelector("#fpExtraTfBox");
+    if (extra) extra.remove();
+  }
+
+  function renderRiskBar(label, longScore, shortScore) {
+    const l = Math.max(0.01, longScore);
+    const s = Math.max(0.01, shortScore);
+    const lp = Math.round((l / (l + s)) * 100);
+    const sp = 100 - lp;
+    const status = lp === sp ? "Seimbang (50%/50%)" : lp > sp ? `LONG dominan (${lp}%)` : `SHORT dominan (${sp}%)`;
+    return `
+      <div style="border:1px solid #2B3139;border-radius:10px;padding:10px;margin-top:10px;background:#14171C;">
+        <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12px;">
+          <strong style="color:#FCD535;">Statistik ${label}</strong>
+          <span>${status}</span>
+        </div>
+        <div style="display:flex;height:10px;border-radius:999px;overflow:hidden;background:#2B3139;">
+          <div style="width:${lp}%;background:#2ebd85;"></div>
+          <div style="width:${sp}%;background:#f6465d;"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:5px;font-size:11px;">
+          <span style="color:#2ebd85;">LONG ${lp}%</span>
+          <span style="color:#f6465d;">SHORT ${sp}%</span>
+        </div>
+      </div>`;
+  }
+
+  async function buildTimeframeCard(symbol, interval, title) {
+    const rows = await fetchJsonTimeout(
+      `https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=15`
+    );
+    const last = rows[rows.length - 1];
+    const closePrice = parseFloat(last[4]);
+    const openPrice = parseFloat(last[1]);
+    const prevRows = rows.slice(-15, -1);
+    const atr = prevRows.reduce((sum, r) => sum + (parseFloat(r[2]) - parseFloat(r[3])), 0) / Math.max(1, prevRows.length);
+    const step = atr > 0 ? atr : closePrice * 0.006;
+    const rr = 1.8;
+
+    return `
+      <div style="border:1px solid #2B3139;border-radius:10px;padding:10px;margin-top:10px;background:#181A20;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:12px;">
+          <strong>${title}</strong>
+          <span>Harga: $${fmtPrice(closePrice)}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
+          <div style="background:#0f291e;padding:8px;border-radius:8px;">
+            <div style="color:#2ebd85;font-weight:700;">LONG</div>
+            <div>Entry: ${fmtPrice(closePrice)}</div>
+            <div>TP: ${fmtPrice(closePrice + step * rr)}</div>
+            <div>SL: ${fmtPrice(closePrice - step)}</div>
+          </div>
+          <div style="background:#2c1215;padding:8px;border-radius:8px;">
+            <div style="color:#f6465d;font-weight:700;">SHORT</div>
+            <div>Entry: ${fmtPrice(closePrice)}</div>
+            <div>TP: ${fmtPrice(closePrice - step * rr)}</div>
+            <div>SL: ${fmtPrice(closePrice + step)}</div>
+          </div>
+        </div>
+        ${renderRiskBar(interval, Math.max(0.1, (closePrice - openPrice) / step + 1.2), Math.max(0.1, (openPrice - closePrice) / step + 1.2))}
+      </div>`;
+  }
+
+  async function enrichStrategyModal() {
+    const modal = document.getElementById("stratModal");
+    const title = document.getElementById("stratTitle");
+    const body = document.getElementById("stratBody");
+    if (!modal || !title || !body) return;
+
+    const visible = getComputedStyle(modal).display !== "none";
+    if (!visible) {
+      if (activeEnrichPair) resetStrategyBox();
+      return;
+    }
+
+    const match = (title.textContent || "").match(/([A-Z0-9]+)\/USDT/i);
+    if (!match || !body.innerHTML.trim()) return;
+
+    const symbol = match[1].toUpperCase() + "USDT";
+    if (body.dataset.fpPair === symbol && body.querySelector("#fpExtraTfBox")) return;
+
+    body.dataset.fpPair = symbol;
+    activeEnrichPair = symbol;
+
+    let box = body.querySelector("#fpExtraTfBox");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "fpExtraTfBox";
+      body.appendChild(box);
+    }
+    box.innerHTML = "<div style='margin-top:8px;opacity:.85;font-size:12px;'>Memuat 1h, 1d & statistik risiko...</div>";
+
+    try {
+      const [h1, d1] = await Promise.all([
+        buildTimeframeCard(symbol, "1h", "1 Jam (1h)"),
+        buildTimeframeCard(symbol, "1d", "1 Hari (1d)")
+      ]);
+      if (body.dataset.fpPair !== symbol) return;
+      box.innerHTML = renderRiskBar("1m-15m", 1.15, 0.95) + h1 + d1;
+    } catch (_) {
+      if (body.dataset.fpPair === symbol) {
+        box.innerHTML = "<div style='margin-top:8px;color:#f6465d;font-size:12px;'>Gagal memuat data 1h/1d.</div>";
+      }
+    }
+  }
+  function ensureWidget() {
+    let el = document.getElementById("fpWidgetV27");
+    if (el) return el;
+    el = document.createElement("div");
+    el.id = "fpWidgetV27";
+    el.style.cssText = [
+      "position:fixed",
+      "right:12px",
+      "bottom:76px",
+      "z-index:2147483646",
+      "width:316px",
+      "max-width:calc(100vw - 24px)",
+      "background:#181A20",
+      "color:#EAECEF",
+      "border:1px solid #FCD535",
+      "border-radius:12px",
+      "padding:10px 12px",
+      "display:none",
+      "font:12px/1.35 system-ui,sans-serif",
+      "box-shadow:0 12px 32px rgba(0,0,0,.65)"
+    ].join(";");
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong style="color:#FCD535;">Widget FuturesPro (Live)</strong>
+        <button type="button" id="fpWidgetCloseV27" style="background:#2B3139;border:none;color:#EAECEF;width:28px;height:28px;border-radius:6px;font-size:18px;cursor:pointer;">×</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <input id="fpWidgetInputV27" style="flex:1;min-width:0;background:#0B0E11;color:#EAECEF;border:1px solid #2B3139;border-radius:6px;padding:6px 8px;" />
+        <button type="button" id="fpWidgetSaveV27" style="background:#FCD535;color:#0B0E11;border:none;border-radius:6px;padding:6px 10px;font-weight:700;cursor:pointer;">Simpan</button>
+      </div>
+      <div id="fpWidgetListV27" style="max-height:195px;overflow:auto;">Memuat harga...</div>`;
+    document.body.appendChild(el);
+
+    el.querySelector("#fpWidgetCloseV27").onclick = () => {
+      el.style.display = "none";
+      clearInterval(widgetTimer);
+    };
+    el.querySelector("#fpWidgetSaveV27").onclick = () => {
+      localStorage.setItem(COIN_KEY, el.querySelector("#fpWidgetInputV27").value);
+      renderWidget();
+      toast("Daftar koin widget disimpan.");
+    };
+    return el;
+  }
+
+  async function renderWidget() {
+    const el = ensureWidget();
+    const coins = getCoins();
+    const input = el.querySelector("#fpWidgetInputV27");
+    if (input && document.activeElement !== input) input.value = coins.join(",");
+    const list = el.querySelector("#fpWidgetListV27");
+    if (!list) return;
+
+    try {
+      const rows = await fetchJsonTimeout("https://fapi.binance.com/fapi/v1/ticker/24hr");
+      const map = new Map(rows.map((r) => [r.symbol, r]));
+      list.innerHTML = coins.map((c) => {
+        const sym = c + "USDT";
+        const row = map.get(sym);
+        const price = row ? parseFloat(row.lastPrice) : NaN;
+        const pct = row ? parseFloat(row.priceChangePercent) : NaN;
+        const prev = lastPrices.get(sym);
+        let arrow = "•";
+        let priceColor = "#9CA3AF";
+        if (Number.isFinite(price) && Number.isFinite(prev)) {
+          if (price > prev) { arrow = "▲"; priceColor = "#2ebd85"; }
+          else if (price < prev) { arrow = "▼"; priceColor = "#f6465d"; }
+        }
+        if (Number.isFinite(price)) lastPrices.set(sym, price);
+        const pctColor = Number.isFinite(pct) ? (pct >= 0 ? "#2ebd85" : "#f6465d") : "#9CA3AF";
+        const pctText = Number.isFinite(pct) ? `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%` : "-";
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 4px;border-bottom:1px solid #2B3139;gap:8px;">
+            <strong style="color:#FCD535;">${c}/USDT</strong>
+            <span style="color:${priceColor};font-weight:700;font-variant-numeric:tabular-nums;">$${fmtPrice(price)} ${arrow}</span>
+            <span style="color:${pctColor};font-weight:700;font-size:11px;">${pctText}</span>
+          </div>`;
+      }).join("");
+    } catch (_) {
+      list.innerHTML = "<div style='opacity:.75;padding:4px 0;'>Gagal memuat tick harga.</div>";
+    }
+  }
+
+  function ensureAlarmModal() {
+    let modal = document.getElementById("fpAlarmModalV27");
+    if (modal) return modal;
+    modal = document.createElement("div");
+    modal.id = "fpAlarmModalV27";
+    modal.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;padding:14px;";
+    modal.innerHTML = `
+      <div style="width:100%;max-width:390px;background:#181A20;color:#EAECEF;border:1px solid #FCD535;border-radius:14px;padding:14px;font:12px/1.35 system-ui,sans-serif;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <strong style="color:#FCD535;font-size:14px;">Pengingat Harga (Ala Binance)</strong>
-          <button type="button" id="fpCloseAlertModal" style="background:#2B3139;border:none;color:#EAECEF;width:30px;height:30px;border-radius:8px;font-size:18px;cursor:pointer;">×</button>
+          <strong style="color:#FCD535;font-size:14px;">Alarm Harga (Ala Binance)</strong>
+          <button type="button" id="fpAlarmCloseV27" style="background:#2B3139;border:none;color:#EAECEF;width:30px;height:30px;border-radius:8px;font-size:18px;cursor:pointer;">×</button>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
           <div>
             <label style="display:block;opacity:.8;margin-bottom:3px;">Koin</label>
-            <input id="fpAlertCoin" placeholder="BTC atau SOL" value="BTC" style="width:100%;background:#0B0E11;color:#EAECEF;border:1px solid #2B3139;border-radius:8px;padding:7px 9px;" />
+            <input id="fpAlarmCoinV27" value="BTC" style="width:100%;background:#0B0E11;color:#EAECEF;border:1px solid #2B3139;border-radius:8px;padding:7px 9px;" />
           </div>
           <div>
-            <label style="display:block;opacity:.8;margin-bottom:3px;">Naik ke harga (≥)</label>
-            <input id="fpAlertHigh" type="number" step="any" placeholder="Contoh: 95000" style="width:100%;background:#0B0E11;color:#EAECEF;border:1px solid #2B3139;border-radius:8px;padding:7px 9px;" />
+            <label style="display:block;opacity:.8;margin-bottom:3px;">Naik ≥</label>
+            <input id="fpAlarmHighV27" type="number" step="any" placeholder="95000" style="width:100%;background:#0B0E11;color:#EAECEF;border:1px solid #2B3139;border-radius:8px;padding:7px 9px;" />
           </div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
           <div>
-            <label style="display:block;opacity:.8;margin-bottom:3px;">Turun ke harga (≤)</label>
-            <input id="fpAlertLow" type="number" step="any" placeholder="Contoh: 85000" style="width:100%;background:#0B0E11;color:#EAECEF;border:1px solid #2B3139;border-radius:8px;padding:7px 9px;" />
+            <label style="display:block;opacity:.8;margin-bottom:3px;">Turun ≤</label>
+            <input id="fpAlarmLowV27" type="number" step="any" placeholder="85000" style="width:100%;background:#0B0E11;color:#EAECEF;border:1px solid #2B3139;border-radius:8px;padding:7px 9px;" />
           </div>
           <div style="display:flex;align-items:flex-end;">
-            <button type="button" id="fpAddAlertBtn" style="width:100%;background:#FCD535;color:#0B0E11;border:none;border-radius:8px;padding:8px 10px;font-weight:700;cursor:pointer;">+ Simpan Alarm</button>
+            <button type="button" id="fpAlarmAddV27" style="width:100%;background:#FCD535;color:#0B0E11;border:none;border-radius:8px;padding:8px 10px;font-weight:700;cursor:pointer;">+ Simpan</button>
           </div>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span style="opacity:.85;">Daftar Alarm Aktif</span>
-          <button type="button" id="fpToggleEngineBtn" style="background:#2B3139;color:#FCD535;border:1px solid #FCD535;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;">Status: ON</button>
+          <span style="opacity:.85;">Daftar Alarm</span>
+          <button type="button" id="fpAlarmToggleV27" style="background:#2B3139;color:#FCD535;border:1px solid #FCD535;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;">Status: ON</button>
         </div>
-        <div id="fpAlertList" style="max-height:170px;overflow:auto;border-top:1px solid #2B3139;padding-top:6px;"></div>
+        <div id="fpAlarmListV27" style="max-height:175px;overflow:auto;border-top:1px solid #2B3139;padding-top:6px;"></div>
       </div>`;
-    document.body.appendChild(m);
+    document.body.appendChild(modal);
 
-    const hide=()=>m.style.display="none";
-    m.addEventListener("click",e=>{if(e.target===m)hide();});
-    m.querySelector("#fpCloseAlertModal").onclick=hide;
+    const closeModal = () => { modal.style.display = "none"; };
+    modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
+    modal.querySelector("#fpAlarmCloseV27").onclick = closeModal;
 
-    const renderList=()=>{
-      const on=localStorage.getItem(AK)!=="0";
-      m.querySelector("#fpToggleEngineBtn").textContent=on?"Status: ON":"Status: OFF";
-      const arr=getAlerts();
-      const box=m.querySelector("#fpAlertList");
-      if(!arr.length){
-        box.innerHTML="<div style='opacity:.65;padding:6px 0;'>Belum ada pengingat harga.</div>";
+    const renderList = () => {
+      const enabled = localStorage.getItem(ALARM_ACTIVE_KEY) !== "0";
+      modal.querySelector("#fpAlarmToggleV27").textContent = enabled ? "Status: ON" : "Status: OFF";
+      const list = getAlerts();
+      const box = modal.querySelector("#fpAlarmListV27");
+      if (!list.length) {
+        box.innerHTML = "<div style='opacity:.65;padding:6px 0;'>Belum ada alarm harga.</div>";
         return;
       }
-      box.innerHTML=arr.map((a,i)=>`
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #2B3139;">
+      box.innerHTML = list.map((a, i) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #2B3139;gap:8px;">
           <div>
             <strong style="color:#FCD535;">${a.symbol}</strong>
-            <span style="opacity:.9;">
-              ${a.high?` · Naik ≥ $${a.high}`:""}
-              ${a.low?` · Turun ≤ $${a.low}`:""}
-              ${a.triggered?` <span style="color:#2ebd85;">(Terpicu)</span>`:""}
-            </span>
+            ${a.high ? `≥ $${a.high}` : ""} ${a.low ? `≤ $${a.low}` : ""}
+            ${a.triggered ? `<span style="color:#2ebd85;">(Terpicu)</span>` : ""}
           </div>
           <button type="button" data-del="${i}" style="background:#2c1215;color:#f6465d;border:none;border-radius:6px;padding:3px 8px;cursor:pointer;">Hapus</button>
         </div>`).join("");
-      box.querySelectorAll("[data-del]").forEach(btn=>{
-        btn.onclick=()=>{
-          const idx=+btn.dataset.del;
-          saveAlerts(getAlerts().filter((_,j)=>j!==idx));
+      box.querySelectorAll("[data-del]").forEach((btn) => {
+        btn.onclick = () => {
+          const next = getAlerts().filter((_, idx) => idx !== +btn.dataset.del);
+          saveAlerts(next);
           renderList();
         };
       });
     };
 
-    m.querySelector("#fpToggleEngineBtn").onclick=()=>{
-      const cur=localStorage.getItem(AK)!=="0";
-      localStorage.setItem(AK,cur?"0":"1");
+    modal.querySelector("#fpAlarmToggleV27").onclick = () => {
+      const nextState = localStorage.getItem(ALARM_ACTIVE_KEY) === "0" ? "1" : "0";
+      localStorage.setItem(ALARM_ACTIVE_KEY, nextState);
       renderList();
-      toast(cur?"Mesin alarm dijeda.":"Mesin alarm aktif.");
+      toast(nextState === "1" ? "Alarm aktif." : "Alarm dijeda.");
     };
 
-    m.querySelector("#fpAddAlertBtn").onclick=async()=>{
-      const raw=(m.querySelector("#fpAlertCoin").value||"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
-      if(!raw)return toast("Isi nama koin dulu.");
-      const symbol=raw.endsWith("USDT")?raw:raw+"USDT";
-      const high=parseFloat(m.querySelector("#fpAlertHigh").value);
-      const low=parseFloat(m.querySelector("#fpAlertLow").value);
-      if(!(high>0)&&!(low>0))return toast("Isi minimal harga naik atau turun.");
-      if("Notification"in window&&Notification.permission==="default"){
-        try{await Notification.requestPermission();}catch{}
+    modal.querySelector("#fpAlarmAddV27").onclick = async () => {
+      const raw = (modal.querySelector("#fpAlarmCoinV27").value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (!raw) return toast("Isi nama koin dulu.");
+      const symbol = raw.endsWith("USDT") ? raw : raw + "USDT";
+      const high = parseFloat(modal.querySelector("#fpAlarmHighV27").value);
+      const low = parseFloat(modal.querySelector("#fpAlarmLowV27").value);
+      if (!(high > 0) && !(low > 0)) return toast("Isi target naik atau turun.");
+      if ("Notification" in window && Notification.permission === "default") {
+        try { await Notification.requestPermission(); } catch (_) {}
       }
-      const next=getAlerts();
-      next.unshift({symbol,high:high>0?high:null,low:low>0?low:null,triggered:false});
+      const next = getAlerts();
+      next.unshift({ symbol, high: high > 0 ? high : null, low: low > 0 ? low : null, triggered: false });
       saveAlerts(next);
-      m.querySelector("#fpAlertHigh").value="";
-      m.querySelector("#fpAlertLow").value="";
+      modal.querySelector("#fpAlarmHighV27").value = "";
+      modal.querySelector("#fpAlarmLowV27").value = "";
       renderList();
-      toast(`Alarm ${symbol} tersimpan.`); };  m._render=renderList; return m; };  async function checkAlerts(){ if(localStorage.getItem(AK)==="0")return; const arr=getAlerts(); if(!arr.length)return; const pending=arr.filter(a=>!a.triggered); if(!pending.length)return; try{ const res=await fetch("https://fapi.binance.com/fapi/v1/ticker/price"); if(!res.ok)return; const prices=await res.json(); const map=new Map(prices.map(x=>[x.symbol,parseFloat(x.price)])); let changed=false; for(const a of arr){ if(a.triggered)continue; const p=map.get(a.symbol); if(!Number.isFinite(p))continue; const hitHigh=a.high&&p>=a.high; const hitLow=a.low&&p<=a.low; if(hitHigh\vert{}\vert{}hitLow){ a.triggered=true; changed=true; const msg=`${a.symbol} ${hitHigh?"naik ≥ $"+a.high:"turun ≤ $"+a.low} (Harga: $${fmtPrice(p)})`;
-          beep();
-          if(navigator.vibrate){try{navigator.vibrate([200,100,200]);}catch{}}
-          toast("ALARM: "+msg);
-          if("Notification"in window&&Notification.permission==="granted"){
-            try{new Notification("Futures Monitor Alarm",{body:msg});}catch{}
-          }
-        }
-      }
-      if(changed){
-        saveAlerts(arr);
-        const m=document.getElementById("fpPriceAlertModal");
-        if(m&&m.style.display==="flex"&&m._render)m._render();
-      }
-    }catch{}
-  }
-
-  const getC=()=>((localStorage.getItem(CK)||"BTC,ETH,SOL,CLO").split(",").map(s=>s.trim().toUpperCase().replace(/USDT$/i,"")).filter(Boolean));
-
-  const ensureW=()=>{
-    let el=document.getElementById("inAppWidget");
-    if(el)return el;
-    el=document.createElement("div");
-    el.id="inAppWidget";
-    el.style.cssText="position:fixed;right:12px;bottom:76px;z-index:2147483646;width:316px;max-width:calc(100vw - 24px);background:#181A20;color:#EAECEF;border:1px solid #FCD535;border-radius:12px;padding:10px 12px;display:none;font-size:12px;box-shadow:0 12px 32px rgba(0,0,0,.65);";
-    el.innerHTML=`
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <strong style="color:#FCD535;">Widget FuturesPro (Live)</strong>
-        <button type="button" id="closeInAppWidgetBtn" style="background:#2B3139;border:none;color:#EAECEF;width:28px;height:28px;border-radius:6px;font-size:18px;cursor:pointer;">×</button>
-      </div>
-      <div style="display:flex;gap:6px;margin-bottom:8px;">
-        <input id="widgetCoinsInput" style="flex:1;min-width:0;background:#0B0E11;color:#EAECEF;border:1px solid #2B3139;border-radius:6px;padding:6px 8px;"/>
-        <button type="button" id="saveWidgetCoinsBtn" style="background:#FCD535
-      <div id="miniWidgetList" style="max-height:190px;overflow:auto;">Memuat harga...</div>`;
-    document.body.appendChild(el);
-    el.querySelector("#closeInAppWidgetBtn").onclick=e=>{e.preventDefault();el.style.display="none";clearInterval(widgetTimer);};
-    el.querySelector("#saveWidgetCoinsBtn").onclick=e=>{
-      e.preventDefault();
-      localStorage.setItem(CK,el.querySelector("#widgetCoinsInput").value);
-      renderW();
-      toast("Koin widget disimpan.");
+      toast(`Alarm ${symbol} disimpan.`);
     };
-    return el;
-  };
 
-  async function renderW(){
-    const el=ensureW();
-    const coins=getC();
-    const inp=el.querySelector("#widgetCoinsInput");
-    if(inp&&document.activeElement!==inp)inp.value=coins.join(",");
-    const list=el.querySelector("#miniWidgetList");
-    if(!list)return;
+    modal._render = renderList;
+    return modal;
+  }
 
-    try{
-      const res=await fetch("https://fapi.binance.com/fapi/v1/ticker/24hr");
-      if(!res.ok)throw 0;
-      const rows=await res.json();
-      const map=new Map(rows.map(r=>[r.symbol,r]));
-      list.innerHTML=coins.map(c=>{
-        const sym=c+"USDT";
-        const r=map.get(sym);
-        const price=r?parseFloat(r.lastPrice):NaN;
-        const pct=r?parseFloat(r.priceChangePercent):NaN;
-        const prev=lastTickPrice.get(sym);
-        let tick="•", tickColor="#9CA3AF", rowBg="transparent";
-        if(Number.isFinite(price)&&Number.isFinite(prev)){
-          if(price>prev){tick="▲";tickColor="#2ebd85";rowBg="rgba(46,189,133,.08)";}
-          else if(price<prev){tick="▼";tickColor="#f6465d";rowBg="rgba(246,70,93,.08)";}
+  async function checkAlerts() {
+    if (localStorage.getItem(ALARM_ACTIVE_KEY) === "0") return;
+    const list = getAlerts();
+    if (!list.some((a) => !a.triggered)) return;
+    try {
+      const rows = await fetchJsonTimeout("https://fapi.binance.com/fapi/v1/ticker/price");
+      const map = new Map(rows.map((r) => [r.symbol, parseFloat(r.price)]));
+      let changed = false;
+      for (const a of list) {
+        if (a.triggered) continue;
+        const price = map.get(a.symbol);
+        if (!Number.isFinite(price)) continue;
+        if ((a.high && price >= a.high) || (a.low && price <= a.low)) {
+          a.triggered = true;
+          changed = true;
+          beep();
+          toast(`ALARM: ${a.symbol} $${fmtPrice(price)}`);
         }
-        if(Number.isFinite(price))lastTickPrice.set(sym,price);
-        const pctColor=Number.isFinite(pct)?(pct>=0?"#2ebd85":"#f6465d"):"#9CA3AF";
-        const pctTxt=Number.isFinite(pct)?`${pct>=0?"+":""}${pct.toFixed(2)}%`:"-";
-        return `
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 4px;border-bottom:1px solid #2B3139;gap:8px;background:${rowBg};border-radius:6px;">
-            <strong style="color:#FCD535;">${c}/USDT</strong>
-            <span style="font-variant-numeric:tabular-nums;color:${tickColor};font-weight:600;">$${fmtPrice(price)} ${tick}</span>
-            <span style="color:${pctColor};font-weight:700;font-size:11px;">${pctTxt}</span>
-          </div>`;
-      }).join("");
-    }catch{
-      list.innerHTML=coins.map(c=>`<div style="padding:4px 0;border-bottom:1px solid #2B3139;"><strong style="color:#FCD535;">${c}/USDT</strong> <span style="opacity:.7;">Gagal ambil tick</span></div>`).join("");
-    }
+      }
+      if (changed) {
+        saveAlerts(list);
+        const m = document.getElementById("fpAlarmModalV27");
+        if (m && m.style.display === "flex" && m._render) m._render();
+      }
+    } catch (_) {}
   }
 
-  async function triggerShare(){
-    const url=location.href.split("?")[0];
-    const title="Futures Monitor Pro";
-    if(navigator.share){
-      try{await navigator.share({title,url});return;}catch(e){if(e&&e.name==="AbortError")return;}
-    }
-    if(navigator.clipboard&&navigator.clipboard.writeText){
-      try{await navigator.clipboard.writeText(url);toast("Link disalin ke clipboard.");return;}catch{}
-    }
-    prompt("Salin link aplikasi:",url);
-  }
-
-  const isExactControl=(el,kind)=>{
-    const meta=((el.id||"")+" "+(el.getAttribute("aria-label")||"")+" "+(el.title||"")+" "+(el.textContent||"")).toLowerCase().trim();
-    if(kind==="share")return el.id==="shareBtn"||meta==="bagikan"||meta==="share"||meta.includes("bagikan");
-    if(kind==="alarm")return el.id==="alarmBtn"||meta.includes("alarm")||meta.includes("pengingat");
-    if(kind==="widget")return meta.includes("widget dalam app")||meta.includes("widget mengambang");
-    return false;
-  };
-
-  document.addEventListener("click",(e)=>{
-    const el=e.target&&e.target.closest?e.target.closest("button,a,[role='button']"):null;
-    if(!el||el.closest("#fpPriceAlertModal,#inAppWidget"))return;
-    if(el.closest("#stratModal .modal-body, #stratBody, [class*='search'], [id*='search']"))return;
-
-    if(isExactControl(el,"share")){e.preventDefault();triggerShare();return;}
-    if(isExactControl(el,"alarm")){e.preventDefault();const m=ensureAlarmModal();m.style.display="flex";if(m._render)m._render();return;}
-    if(isExactControl(el,"widget")){
-      e.preventDefault();
-      const w=ensureW();
-      const open=w.style.display!=="block";
-      w.style.display=open?"block":"none";
-      if(open){
-        renderW();
-        clearInterval(widgetTimer);
-        widgetTimer=setInterval(()=>{if(w.style.display==="block")renderW();},3000);
-      }else{
-        clearInterval(widgetTimer);
+  async function shareApp() {
+    const url = location.href.split("?")[0];
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Futures Monitor Pro", url });
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
       }
     }
-  },true);
+    try {
+      await navigator.clipboard.writeText(url);
+      toast("Link disalin ke clipboard.");
+      return;
+    } catch (_) {}
+    prompt("Salin link aplikasi:", url);
+  }
 
-  setInterval(checkAlerts,10000);
-  setTimeout(checkAlerts,2500);
+  async function openPipWidget() {
+    const widget = ensureWidget();
+    if (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === "function") {
+      try {
+        const pipWin = await window.documentPictureInPicture.requestWindow({ width: 340, height: 260 });
+        pipWin.document.body.style.cssText = "margin:0;background:#181A20;color:#EAECEF;padding:10px;font:12px/1.35 system-ui,sans-serif;";
+        const host = pipWin.document.createElement("div");
+        pipWin.document.body.appendChild(host);
+        const sync = async () => {
+          await renderWidget();
+          const list = document.getElementById("fpWidgetListV27");
+          if (list) host.innerHTML = list.innerHTML;
+        };
+        await sync();
+        const timer = pipWin.setInterval(sync, 3000);
+        pipWin.addEventListener("pagehide", () => pipWin.clearInterval(timer));
+        return;
+      } catch (_) {}
+    }
+    widget.style.display = "block";
+    renderWidget();
+    clearInterval(widgetTimer);
+    widgetTimer = setInterval(() => {
+      if (widget.style.display === "block") renderWidget();
+    }, 3000);
+    toast("PiP tidak didukung di browser ini; widget dibuka.");
+  }
+
+  function bindControls() {
+    const nodes = document.querySelectorAll("button,a,[role='button']");
+    for (const el of nodes) {
+      if (el.dataset.fpBoundV27) continue;
+      if (el.closest("#stratModal,#fpWidgetV27,#fpAlarmModalV27,[class*='search'],[id*='search']")) continue;
+      const meta = ((el.id || "") + " " + (el.textContent || "") + " " + (el.title || "") + " " + (el.getAttribute("aria-label") || "")).toLowerCase();
+
+      if (el.id === "shareBtn" || meta.includes("bagikan")) {
+        el.dataset.fpBoundV27 = "1";
+        el.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); shareApp(); });
+      } else if (el.id === "alarmBtn" || meta.includes("alarm") || meta.includes("pengingat")) {
+        el.dataset.fpBoundV27 = "1";
+        el.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const m = ensureAlarmModal();
+          m.style.display = "flex";
+          m._render();
+        });
+      } else if (meta.includes("pip") || meta.includes("picture")) {
+        el.dataset.fpBoundV27 = "1";
+        el.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); openPipWidget(); });
+      } else if (meta.includes("widget")) {
+        el.dataset.fpBoundV27 = "1";
+        el.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const w = ensureWidget();
+          const open = w.style.display !== "block";
+          w.style.display = open ? "block" : "none";
+          if (open) {
+            renderWidget();
+            clearInterval(widgetTimer);
+            widgetTimer = setInterval(() => {
+              if (w.style.display === "block") renderWidget();
+            }, 3000);
+          } else {
+            clearInterval(widgetTimer);
+          }
+        });
+        function start() {
+    bindControls();
+    if (document.body && typeof MutationObserver !== "undefined") {
+      new MutationObserver(bindControls).observe(document.body, { childList: true, subtree: true });
+    }
+    clearInterval(enrichTimer);
+    clearInterval(alertTimer);
+    enrichTimer = setInterval(enrichStrategyModal, 1200);
+    alertTimer = setInterval(checkAlerts, 10000);
+    setTimeout(checkAlerts, 2500);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start, { once: true });
+  } else {
+    start();
+  }
 })();
 </script>
 
 
-  
+
+
+            
+
+
+        
 
       
 
