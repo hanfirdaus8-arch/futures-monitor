@@ -754,48 +754,77 @@ document.getElementById("btnShare").onclick = async () => {
   showToast("File " + fileName + " diunduh. Kirim langsung lewat WhatsApp/Telegram (Dokumen).");
 };
 
-document.getElementById("btnNotif").onclick = async () => {
-  if (!("Notification" in window)) return showToast("Browser tidak mendukung notifikasi.");
-  const p = await Notification.requestPermission();
-  playAlarm();
-  showToast(p === "granted" ? "Alarm notifikasi HP aktif!" : "Izin notifikasi ditolak.");
-};
-document.getElementById("btnFloat").onclick = () => document.getElementById("floatWidget").classList.toggle("show");
-document.getElementById("fwClose").onclick = () => document.getElementById("floatWidget").classList.remove("show");
-document.getElementById("btnPiP").onclick = async () => {
-  drawPiP();
-  const canvas = document.getElementById("pipCanvas");
-  const video = document.getElementById("pipVideo");
-  try {
-    video.srcObject = canvas.captureStream(10);
-    await video.play();
-    if (document.pictureInPictureEnabled) await video.requestPictureInPicture();
-    else showToast("PiP tidak didukung browser ini. Gunakan Widget Dalam App.");
-  } catch (e) {
-    showToast("Gagal membuka PiP. Gunakan Widget Dalam App.");
-  }
-};
+  const bindSafe = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.onclick = fn;
+  };
 
-// Drag floating widget
-(function makeDraggable() {
-  const el = document.getElementById("floatWidget");
-  const handle = document.getElementById("fwDrag");
-  let down = false, ox = 0, oy = 0;
-  handle.addEventListener("mousedown", e => { down = true; ox = el.offsetLeft - e.clientX; oy = el.offsetTop - e.clientY; });
-  document.addEventListener("mouseup", () => down = false);
-  document.addEventListener("mousemove", e => {
-    if (!down) return;
-    el.style.left = (e.clientX + ox) + "px";
-    el.style.top = (e.clientY + oy) + "px";
-    el.style.right = "auto"; el.style.bottom = "auto";
+  bindSafe("btnNotif", async () => {
+    try {
+      if (!("Notification" in window)) return showToast("Browser tidak mendukung notifikasi.");
+      const p = await Notification.requestPermission();
+      if (typeof playAlarm === "function") playAlarm();
+      showToast(p === "granted" ? "Alarm notifikasi HP aktif!" : "Izin notifikasi ditolak.");
+    } catch (_) {
+      showToast("Gagal mengaktifkan alarm.");
+    }
   });
-})();
 
-state.coins = FALLBACK_COINS.map(x => ({ ...x }));
-render();
-loadData();
-setInterval(loadData, 15000);
+  bindSafe("btnFloat", () => {
+    const fw = document.getElementById("floatWidget");
+    if (fw) fw.classList.toggle("show");
+  });
+
+  bindSafe("fwClose", () => {
+    const fw = document.getElementById("floatWidget");
+    if (fw) fw.classList.remove("show");
+  });
+
+  bindSafe("btnPiP", async () => {
+    try {
+      if (typeof drawPiP === "function") drawPiP();
+      const canvas = document.getElementById("pipCanvas");
+      const video = document.getElementById("pipVideo");
+      if (!canvas || !video) return showToast("Elemen PiP tidak ditemukan.");
+      video.srcObject = canvas.captureStream(10);
+      await video.play();
+      if (document.pictureInPictureEnabled) await video.requestPictureInPicture();
+      else showToast("PiP tidak didukung browser ini. Gunakan Widget Dalam App.");
+    } catch (e) {
+      showToast("Gagal membuka PiP. Gunakan Widget Dalam App.");
+    }
+  });
+
+  (function makeDraggable() {
+    const el = document.getElementById("floatWidget");
+    const handle = document.getElementById("fwDrag");
+    if (!el || !handle) return;
+    let down = false, ox = 0, oy = 0;
+    handle.addEventListener("mousedown", (e) => { down = true; ox = el.offsetLeft - e.clientX; oy = el.offsetTop - e.clientY; });
+    document.addEventListener("mouseup", () => { down = false; });
+    document.addEventListener("mousemove", (e) => {
+      if (!down) return;
+      el.style.left = (e.clientX + ox) + "px";
+      el.style.top = (e.clientY + oy) + "px";
+      el.style.right = "auto";
+      el.style.bottom = "auto";
+    });
+  })();
+
+  if (typeof FALLBACK_COINS !== "undefined" && typeof state !== "undefined") {
+    state.coins = FALLBACK_COINS.map((x) => ({ ...x }));
+  }
+  if (typeof render === "function") {
+    try { render(); } catch (_) {}
+  }
+  if (typeof loadData === "function") {
+    try { loadData(); } catch (_) {}
+    setInterval(() => {
+      try { loadData(); } catch (_) {}
+    }, 15000);
+  }
 </script>
+
 
 <!-- Modal Strategi Trading Futures -->
 <div class="modal-backdrop" id="stratModal">
